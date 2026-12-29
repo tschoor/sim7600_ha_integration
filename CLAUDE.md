@@ -5,8 +5,8 @@ und `DEVELOPMENT_WORKFLOW.md` (Git Flow).
 
 ## Stand (29.12.2026)
 
-- Version 1.0.0 ist implementiert und mit simuliertem Modem getestet, aber nicht veröffentlicht und
-  **nicht am Gerät geprüft**.
+- Version 1.0.0 ist implementiert und mit simuliertem Modem getestet. Als Testversion veröffentlicht; die
+  **Abnahme am Gerät läuft**.
 - Offen: `openspec/changes/reliable-sms-channel/tasks.md`, Gruppe 1 (Stufe 0) und 7.2 bis 7.4.
 - Konzept: `concepts_brief.md`; Verhalten und Aufbau: `openspec/changes/reliable-sms-channel/`.
 - AT-Handbuch (ganze Serie, Firmware kann abweichen):
@@ -21,7 +21,8 @@ und `DEVELOPMENT_WORKFLOW.md` (Git Flow).
 - ModemManager ist absichtlich maskiert.
 - `/dev/ttyUSB2` gehört einem Wächter-Skript auf dem Host, das bei langem Ausfall
   `AT+CRESET` sendet. Die Integration nutzt `/dev/ttyUSB3`.
-- Installiert ist 0.3.0, Option `delete_sms` aus, `sync_location` an.
+- Installiert ist die Testversion 1.0.0-dev.9982642 (29.12.2026, manuell nach
+  `/opt/homeassistant/custom_components/`, kein HACS), "SMS Ready" an; `sync_location` an.
 
 ## Noch ungetestet am Gerät
 
