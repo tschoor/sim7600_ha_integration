@@ -80,7 +80,9 @@ def mock_modem() -> AsyncMock:
     modem.get_registration_status.return_value = 1
     modem.get_gprs_registration_status.return_value = 1
     modem.get_sim_status.return_value = "READY"
-    modem.get_unread_sms.return_value = []
+    modem.initialize.return_value = True
+    modem.list_sms.return_value = []
+    modem.get_sms_storage.return_value = (0, 30)
     modem.set_gps.return_value = True
     modem.get_gps_info.return_value = None
     return modem

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import re
 from typing import Any
 
 import serial
@@ -12,7 +14,9 @@ from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
+    ConfigSubentryFlow,
     OptionsFlow,
+    SubentryFlowResult,
 )
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
@@ -20,30 +24,67 @@ from homeassistant.helpers.service_info.usb import UsbServiceInfo
 
 from .const import (
     CONF_BAUD_RATE,
+    CONF_BLOCK_EMERGENCY,
+    CONF_DAILY_LIMIT,
     CONF_DEBUG_MODE,
-    CONF_DELETE_SMS,
     CONF_GNSS_INTERVAL,
+    CONF_HISTORY_DAYS,
     CONF_LOCATION_INTERVAL,
+    CONF_NAME,
+    CONF_NUMBER,
     CONF_POLLING_INTERVAL,
+    CONF_SEND_ATTEMPTS,
     CONF_SERIAL_PORT,
     CONF_SYNC_LOCATION,
     DEFAULT_BAUD,
+    DEFAULT_BLOCK_EMERGENCY,
+    DEFAULT_DAILY_LIMIT,
     DEFAULT_GNSS_INTERVAL,
+    DEFAULT_HISTORY_DAYS,
     DEFAULT_LOCATION_INTERVAL,
     DEFAULT_POLLING_INTERVAL,
+    DEFAULT_SEND_ATTEMPTS,
     DEFAULT_SYNC_LOCATION,
     DOMAIN,
     LOGGER,
+    SUBENTRY_RECIPIENT,
 )
+
+# USB-Netzmodus: Reihenfolge der seriellen Schnittstellen ist
+# Diagnose, NMEA, AT (Waechter auf dem Host), AT/Modem, Audio
+_RNDIS_PID = "9011"
+_WATCHDOG_POSITION = 2
+_AT_POSITION = 3
+
+
+def _interface_number(port: Any) -> int:
+    match = re.search(r":\d+\.(\d+)$", port.location or "")
+    return int(match.group(1)) if match else 0
+
+
+def _device_group(port: Any) -> str:
+    return port.serial_number or (port.location or "").split(":")[0]
+
+
+def _rndis_groups(ports: list[Any]) -> list[list[Any]]:
+    """Serielle Ports je Modem im Netzmodus, nach Schnittstelle sortiert."""
+    groups: dict[str, list[Any]] = {}
+    for port in ports:
+        if port.vid == 0x1E0E and port.pid == 0x9011:
+            groups.setdefault(_device_group(port), []).append(port)
+    return [sorted(group, key=_interface_number) for group in groups.values()]
 
 
 def _options_schema(
     polling_interval: int = DEFAULT_POLLING_INTERVAL,
     gnss_interval: int = DEFAULT_GNSS_INTERVAL,
     debug_mode: bool = False,
-    delete_sms: bool = False,
     sync_location: bool = DEFAULT_SYNC_LOCATION,
     location_interval: int = DEFAULT_LOCATION_INTERVAL,
+    send_attempts: int = DEFAULT_SEND_ATTEMPTS,
+    daily_limit: int = DEFAULT_DAILY_LIMIT,
+    history_days: int = DEFAULT_HISTORY_DAYS,
+    block_emergency: bool = DEFAULT_BLOCK_EMERGENCY,
 ) -> vol.Schema:
     """Schema für wiederverwendbare Options-Felder."""
     return vol.Schema(
@@ -55,11 +96,20 @@ def _options_schema(
                 vol.Coerce(int), vol.Range(min=15)
             ),
             vol.Optional(CONF_DEBUG_MODE, default=debug_mode): bool,
-            vol.Optional(CONF_DELETE_SMS, default=delete_sms): bool,
             vol.Optional(CONF_SYNC_LOCATION, default=sync_location): bool,
             vol.Optional(CONF_LOCATION_INTERVAL, default=location_interval): vol.All(
                 vol.Coerce(int), vol.Range(min=15)
             ),
+            vol.Optional(CONF_SEND_ATTEMPTS, default=send_attempts): vol.All(
+                vol.Coerce(int), vol.Range(min=1, max=5)
+            ),
+            vol.Optional(CONF_DAILY_LIMIT, default=daily_limit): vol.All(
+                vol.Coerce(int), vol.Range(min=1, max=500)
+            ),
+            vol.Optional(CONF_HISTORY_DAYS, default=history_days): vol.All(
+                vol.Coerce(int), vol.Range(min=1, max=3650)
+            ),
+            vol.Optional(CONF_BLOCK_EMERGENCY, default=block_emergency): bool,
         }
     )
 
@@ -68,6 +118,7 @@ class Sim7600ConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
     """Handle a config flow for SIM7600 4G & GPS Gateway."""
 
     VERSION = 1
+    MINOR_VERSION = 2
 
     def __init__(self) -> None:
         """Initialize the flow."""
@@ -78,6 +129,14 @@ class Sim7600ConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
     def async_get_options_flow(config_entry: ConfigEntry) -> Sim7600OptionsFlow:
         """Return the options flow handler."""
         return Sim7600OptionsFlow()
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        """Empfaenger werden als Untereintraege verwaltet."""
+        return {SUBENTRY_RECIPIENT: RecipientSubentryFlow}
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -105,9 +164,15 @@ class Sim7600ConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
 
         def _stable_paths() -> dict[str, str]:
             # by-id-Pfade ueberstehen eine neue Nummerierung nach Modem-Reset
+            reserved = {
+                group[_WATCHDOG_POSITION].device
+                for group in _rndis_groups(ports)
+                if len(group) > _WATCHDOG_POSITION
+            }
             return {
                 usb.get_serial_by_id(port.device): f"{port.device} ({port.description})"
                 for port in ports
+                if port.device not in reserved
             }
 
         list_of_ports = await self.hass.async_add_executor_job(_stable_paths)
@@ -131,10 +196,33 @@ class Sim7600ConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
 
         await self.async_set_unique_id(discovery_info.device)
         self._abort_if_unique_id_configured()
+        if discovery_info.pid.upper() == _RNDIS_PID and (
+            reason := await self._async_rndis_abort(discovery_info.device)
+        ):
+            return self.async_abort(reason=reason)
 
         self._discovery_info = discovery_info
         self.context["title_placeholders"] = {"port": discovery_info.device}
         return await self.async_step_discovery_confirm()
+
+    async def _async_rndis_abort(self, device: str) -> str | None:
+        """Im Netzmodus nur die AT-Schnittstelle anbieten, ohne Ports zu oeffnen."""
+        ports = await self.hass.async_add_executor_job(serial.tools.list_ports.comports)
+        configured = [e.data[CONF_SERIAL_PORT] for e in self._async_current_entries()]
+
+        def _check() -> str | None:
+            real = os.path.realpath(device)
+            for group in _rndis_groups(ports):
+                devices = [os.path.realpath(port.device) for port in group]
+                if real not in devices:
+                    continue
+                if any(os.path.realpath(path) in devices for path in configured):
+                    return "already_configured"
+                if len(devices) > _AT_POSITION and devices[_AT_POSITION] == real:
+                    return None
+            return "not_at_port"
+
+        return await self.hass.async_add_executor_job(_check)
 
     async def async_step_discovery_confirm(
         self, user_input: dict[str, Any] | None = None
@@ -208,11 +296,6 @@ class Sim7600OptionsFlow(OptionsFlow):
             self.config_entry.data.get(CONF_DEBUG_MODE, False),
         )
 
-        current_delete = self.config_entry.options.get(
-            CONF_DELETE_SMS,
-            self.config_entry.data.get(CONF_DELETE_SMS, False),
-        )
-
         current_sync = self.config_entry.options.get(
             CONF_SYNC_LOCATION,
             self.config_entry.data.get(CONF_SYNC_LOCATION, DEFAULT_SYNC_LOCATION),
@@ -224,16 +307,80 @@ class Sim7600OptionsFlow(OptionsFlow):
             ),
         )
 
+        current_sms = {
+            key: self.config_entry.options.get(
+                key, self.config_entry.data.get(key, default)
+            )
+            for key, default in (
+                (CONF_SEND_ATTEMPTS, DEFAULT_SEND_ATTEMPTS),
+                (CONF_DAILY_LIMIT, DEFAULT_DAILY_LIMIT),
+                (CONF_HISTORY_DAYS, DEFAULT_HISTORY_DAYS),
+                (CONF_BLOCK_EMERGENCY, DEFAULT_BLOCK_EMERGENCY),
+            )
+        }
+
         return self.async_show_form(
             step_id="init",
             data_schema=_options_schema(
                 polling_interval=current_polling,
                 gnss_interval=current_gnss,
                 debug_mode=current_debug,
-                delete_sms=current_delete,
                 sync_location=current_sync,
                 location_interval=current_location_interval,
+                **current_sms,
             ),
+        )
+
+
+class RecipientSubentryFlow(ConfigSubentryFlow):
+    """Empfaenger anlegen und aendern."""
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Neuer Empfaenger."""
+        return await self._async_form("user", user_input)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Bestehenden Empfaenger aendern."""
+        return await self._async_form("reconfigure", user_input)
+
+    async def _async_form(
+        self, step_id: str, user_input: dict[str, Any] | None
+    ) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        current = self._get_reconfigure_subentry() if step_id == "reconfigure" else None
+        if user_input is not None:
+            number = re.sub(r"[ /().-]", "", user_input[CONF_NUMBER])
+            data = {CONF_NAME: user_input[CONF_NAME].strip(), CONF_NUMBER: number}
+            others = (
+                sub
+                for sub in self._get_entry().subentries.values()
+                if current is None or sub.subentry_id != current.subentry_id
+            )
+            if not data[CONF_NAME]:
+                errors[CONF_NAME] = "name_required"
+            elif not re.fullmatch(r"\+?[0-9]{3,20}", number):
+                errors[CONF_NUMBER] = "invalid_number"
+            elif any(sub.data[CONF_NUMBER] == number for sub in others):
+                errors[CONF_NUMBER] = "number_in_use"
+            elif current is None:
+                return self.async_create_entry(title=data[CONF_NAME], data=data)
+            else:
+                return self.async_update_and_abort(
+                    self._get_entry(), current, title=data[CONF_NAME], data=data
+                )
+
+        schema = vol.Schema(
+            {vol.Required(CONF_NAME): str, vol.Required(CONF_NUMBER): str}
+        )
+        suggested = user_input or (dict(current.data) if current else {})
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=self.add_suggested_values_to_schema(schema, suggested),
+            errors=errors,
         )
 
 

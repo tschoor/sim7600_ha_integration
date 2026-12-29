@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -15,14 +16,14 @@ from homeassistant.const import (
     UnitOfLength,
     UnitOfSpeed,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import SIM7600DataUpdateCoordinator
-from .types import GpsData, SmsData
+from .types import GpsData
 
 
 async def async_setup_entry(
@@ -47,6 +48,10 @@ async def async_setup_entry(
             SIM7600AltitudeSensor(coordinator, entry),
             SIM7600DateSensor(coordinator, entry),
             SIM7600TimeSensor(coordinator, entry),
+            SIM7600PositionSensor(coordinator, entry),
+            SIM7600LastSendErrorSensor(coordinator, entry),
+            SIM7600SIMStorageSensor(coordinator, entry),
+            SIM7600SMSHistorySensor(coordinator, entry),
         ]
     )
 
@@ -157,7 +162,27 @@ class SIM7600SIMStatusSensor(SIM7600SensorBase):
         return self.coordinator.data.get("sim_status")
 
 
-class SIM7600LastSMSSensor(SIM7600SensorBase):
+class SIM7600StoreSensor(SIM7600SensorBase):
+    """Sensor, der auch bei Aenderungen der SMS-Liste neu schreibt."""
+
+    async def async_added_to_hass(self) -> None:
+        """Am Speicher anmelden."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.coordinator.store.async_add_listener(self._handle_store_update)
+        )
+
+    @callback
+    def _handle_store_update(self) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def available(self) -> bool:
+        """Die Liste bleibt auch ohne Modem lesbar."""
+        return True
+
+
+class SIM7600LastSMSSensor(SIM7600StoreSensor):
     """Representation of a SIM7600 last SMS sensor."""
 
     _attr_name = "Last SMS"
@@ -166,22 +191,113 @@ class SIM7600LastSMSSensor(SIM7600SensorBase):
     @property
     def native_value(self) -> str | None:
         """Return the state of the sensor."""
-        last_sms: SmsData | None = self.coordinator.data.get("last_sms")
-        if last_sms is not None:
-            return last_sms.message[:255]  # HA-Grenze fuer Zustaende
-        return None
+        last = self.coordinator.store.last_received()
+        return last["text"][:255] if last else None  # HA-Grenze fuer Zustaende
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return extra state attributes."""
-        last_sms: SmsData | None = self.coordinator.data.get("last_sms")
-        if last_sms is not None:
+        if last := self.coordinator.store.last_received():
             return {
-                "message": last_sms.message,
-                "sender": last_sms.sender,
-                "timestamp": last_sms.timestamp,
+                "message": last["text"],
+                "sender": last["number"],
+                "timestamp": last["timestamp"],
             }
         return {}
+
+
+class SIM7600LastSendErrorSensor(SIM7600StoreSensor):
+    """Letzter Auftrag mit Ergebnis fehler oder unbekannt."""
+
+    _attr_name = "Last Send Error"
+    _attr_icon = "mdi:message-alert"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Zeitpunkt des Fehlers."""
+        error = self.coordinator.store.data["last_error"]
+        return datetime.fromisoformat(error["time"]) if error else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Ergebnis und Grund."""
+        error = self.coordinator.store.data["last_error"]
+        return {k: error[k] for k in ("result", "reason")} if error else {}
+
+
+class SIM7600SIMStorageSensor(SIM7600StoreSensor):
+    """Belegte Plaetze im SMS-Speicher der SIM."""
+
+    _attr_name = "SIM Storage"
+    _attr_icon = "mdi:sim-outline"
+
+    @property
+    def native_value(self) -> int | None:
+        """Belegte Plaetze."""
+        storage = self.coordinator.receiver.storage
+        return storage[0] if storage else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Gesamte Plaetze."""
+        storage = self.coordinator.receiver.storage
+        return {"total": storage[1]} if storage else {}
+
+
+class SIM7600SMSHistorySensor(SIM7600StoreSensor):
+    """Anzahl der Eintraege in der SMS-Liste."""
+
+    _attr_name = "SMS History"
+    _attr_icon = "mdi:message-text-clock"
+    _unrecorded_attributes = frozenset({"entries"})
+
+    @property
+    def native_value(self) -> int:
+        """Anzahl."""
+        return len(self.coordinator.store.messages)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Die fuenf neuesten Eintraege."""
+        return {"entries": self.coordinator.store.query()[:5]}
+
+
+def fix_time(gps: GpsData) -> datetime | None:
+    """Zeit des Fixes aus ddmmyy und hhmmss.s (UTC)."""
+    try:
+        return datetime.strptime(gps.date + gps.time[:6], "%d%m%y%H%M%S").replace(
+            tzinfo=UTC
+        )
+    except ValueError:
+        return None
+
+
+class SIM7600PositionSensor(SIM7600SensorBase):
+    """Letzte GPS-Position ohne Anwesenheitsaussage."""
+
+    _attr_name = "Position"
+    _attr_icon = "mdi:crosshairs-gps"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Zeit des letzten Fixes."""
+        gps: GpsData | None = self.coordinator.data.get("gps")
+        return fix_time(gps) if gps is not None else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Koordinaten, Hoehe, Geschwindigkeit."""
+        gps: GpsData | None = self.coordinator.data.get("gps")
+        if gps is None:
+            return {}
+        return {
+            "latitude": gps.latitude,
+            "longitude": gps.longitude,
+            "altitude": gps.altitude,
+            "speed": gps.speed,
+        }
 
 
 class SIM7600SpeedSensor(SIM7600SensorBase):

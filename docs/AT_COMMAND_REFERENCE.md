@@ -38,20 +38,18 @@ OK` |
 | **AT+CPSI?** | System-Info | `AT+CPSI?` | `+CPSI: LTE,Online,262-01,0x1234,12345,71,EUTRAN-BAND3,1300,10,10,-85,-10,20,0,0
 OK` |
 
-## 3. SMS-Kommunikation
+## 3. SMS-Kommunikation (PDU-Modus)
 
-| AT-Befehl | Beschreibung | Syntax | Beispielantwort |
-| :--- | :--- | :--- | :--- |
-| **AT+CMGF=1** | Text-Modus | `AT+CMGF=1` | `OK` |
-| **AT+CMGS** | Senden | `AT+CMGS="<nr>"` | `> [Text]\x1A
-+CMGS: 12
-OK` |
-| **AT+CMGR** | Lesen | `AT+CMGR=<n>` | `+CMGR: "REC READ","+1234567890",,"21/03/25,02:35:04+00"
-Hello World
-OK` |
-| **AT+CMGL** | Listen | `AT+CMGL="ALL"` | `+CMGL: 1,"REC READ","+1234567890",,"21/03/25,02:35:04+00"
-Msg1
-OK` |
+Angaben laut Handbuch; am Gerät noch nicht geprüft (Stufe 0).
+
+| AT-Befehl | Verwendung | Beispiel |
+| :--- | :--- | :--- |
+| `AT+CMGF=0` | PDU-Modus | `OK` |
+| `AT+CPMS="SM","SM","SM"` | SIM als Speicher; `AT+CPMS?` liefert die Belegung | `+CPMS: "SM",3,30,...` |
+| `AT+CNMI=2,1,0,0,0` | Meldung `+CMTI` bei neuer SMS | `+CMTI: "SM",3` |
+| `AT+CMGL=4` / `=0` | Alle bzw. ungelesene listen; markiert als gelesen | `+CMGL: 3,0,,31` + PDU |
+| `AT+CMGS=<länge>` | Nach `> ` die PDU und `Ctrl-Z` | `+CMGS: 12` `OK` |
+| `AT+CMGD=<index>,0` | Eine SMS löschen | `OK` |
 
 ## 4. GNSS-Positionierung (GPS)
 
