@@ -47,7 +47,7 @@ Das System SHALL die Teile einer langen SMS zu einer Nachricht mit einem Ereigni
 - **THEN** wird der vorhandene Text gemeldet und als unvollständig gekennzeichnet
 
 ### Requirement: Aufbewahrung auf der SIM
-Das System SHALL empfangene SMS auf der SIM belassen. Nur wenn weniger als 5 Plätze frei sind, SHALL es die älteste gemeldete und in Home Assistant gespeicherte SMS löschen, bis wieder 5 Plätze frei sind.
+Das System SHALL empfangene SMS auf der SIM belassen. Nur wenn weniger als 5 Plätze frei sind, SHALL es die älteste in Home Assistant gespeicherte SMS löschen, die gemeldet oder beim Upgrade als Bestand übernommen wurde, bis wieder 5 Plätze frei sind.
 
 #### Scenario: Genug Platz
 - **WHEN** mindestens 5 Plätze frei sind
@@ -55,7 +55,7 @@ Das System SHALL empfangene SMS auf der SIM belassen. Nur wenn weniger als 5 Pl�
 
 #### Scenario: Speicher fast voll
 - **WHEN** weniger als 5 Plätze frei sind
-- **THEN** werden nur die ältesten gemeldeten SMS gelöscht; ungemeldete bleiben erhalten
+- **THEN** werden nur die ältesten gemeldeten oder als Bestand übernommenen SMS gelöscht; noch offene bleiben erhalten
 
 ### Requirement: Keine Option zum Sofortlöschen
 Das System SHALL die bisherige Option `delete_sms` nicht mehr anbieten und ihren gespeicherten Wert MUST ignorieren.

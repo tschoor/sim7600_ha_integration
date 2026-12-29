@@ -29,7 +29,7 @@ Die Liste SHALL in Home Assistant für Benutzer und Automationen abrufbar sein, 
 - **THEN** sind alle abrufbar, nicht nur die neuesten
 
 ### Requirement: Aufbewahrung nach Alter
-Das System SHALL Einträge entfernen, die älter als ein einstellbares Höchstalter sind, Vorgabe 90 Tage. Noch auf der SIM liegende SMS MUST NOT dadurch erneut gemeldet werden.
+Das System SHALL Einträge entfernen, die länger als ein einstellbares Höchstalter in der Liste stehen, Vorgabe 90 Tage. Noch auf der SIM liegende SMS MUST NOT dadurch erneut gemeldet werden.
 
 #### Scenario: Eintrag abgelaufen
 - **WHEN** ein Eintrag das Höchstalter überschreitet

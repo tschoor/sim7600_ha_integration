@@ -9,7 +9,7 @@ Version 1.0 soll ein SMS-Alarm- und Nachrichtenkanal sein, der auch ohne Datenve
 **Empfang**
 
 - Eingehende SMS werden erst gemeldet, wenn Home Assistant vollständig gestartet ist, und nicht doppelt. Nach einem Absturz zwischen Melden und Speichern wird lieber erneut gemeldet.
-- SMS bleiben auf der SIM. Nur bei fast vollem Speicher wird die älteste bereits gemeldete gelöscht.
+- SMS bleiben auf der SIM. Nur bei fast vollem Speicher wird die älteste bereits gemeldete (oder beim Upgrade übernommene) gelöscht.
 - Lange SMS werden unterstützt.
 - **BREAKING:** Die Option `delete_sms` entfällt.
 - Beim Upgrade kommen schon gelesene SMS ohne Ereignis in die Liste.
