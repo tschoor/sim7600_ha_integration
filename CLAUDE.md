@@ -5,9 +5,8 @@ und `DEVELOPMENT_WORKFLOW.md` (Git Flow).
 
 ## Stand (29.12.2026)
 
-- Version 1.0.0 ist implementiert und mit simuliertem Modem getestet. Als Testversion veröffentlicht; die
-  **Abnahme am Gerät läuft**.
-- Offen: `openspec/changes/reliable-sms-channel/tasks.md`, Gruppe 1 (Stufe 0) und 7.2 bis 7.4.
+- Version 1.0.0 ist veröffentlicht (29.12.2026); Kernfunktionen am Gerät geprüft.
+- Offen: `openspec/changes/reliable-sms-channel/tasks.md`, Gruppe 1 (Stufe 0), 7.3 und 7.4.
 - Konzept: `concepts_brief.md`; Verhalten und Aufbau: `openspec/changes/reliable-sms-channel/`.
 - AT-Handbuch (ganze Serie, Firmware kann abweichen):
   https://www.waveshare.com/w/upload/a/af/SIM7500_SIM7600_Series_AT_Command_Manual_V3.00.pdf
