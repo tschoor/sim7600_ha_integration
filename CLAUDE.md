@@ -25,7 +25,8 @@ und `DEVELOPMENT_WORKFLOW.md` (Git Flow).
 
 ## Noch ungetestet am Gerät
 
-SMS empfangen, SMS senden, Verhalten bei `AT+CRESET`.
+Verhalten bei `AT+CRESET`, lange SMS, Meldungen (`+CMTI`) an `ttyUSB3`, Portreihenfolge.
+Laut Autor (29.12.2026) funktionieren SMS; getestete Version noch nicht festgehalten.
 
 ## Regeln für Tests am Gerät
 
