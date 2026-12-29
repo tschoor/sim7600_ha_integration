@@ -20,10 +20,12 @@ class GpsData:
 
 
 @dataclass
-class SmsData:
-    """SMS-Nachricht vom Modem (AT+CMGL)."""
+class Deliver:
+    """Empfangene SMS (SMS-DELIVER), bei langen SMS ein Teil davon."""
 
-    index: int
     sender: str
     timestamp: str
-    message: str
+    text: str
+    reference: int | None = None
+    total: int = 1
+    sequence: int = 1

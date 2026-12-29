@@ -8,7 +8,7 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from custom_components.sim7600.const import CONF_GNSS_INTERVAL, CONF_POLLING_INTERVAL
 from custom_components.sim7600.coordinator import SIM7600DataUpdateCoordinator
-from custom_components.sim7600.types import GpsData, SmsData
+from custom_components.sim7600.types import GpsData
 
 
 @pytest.fixture
@@ -56,10 +56,9 @@ def mock_modem(gps_data: GpsData) -> AsyncMock:
     modem.get_registration_status.return_value = 1
     modem.get_gprs_registration_status.return_value = 1
     modem.get_sim_status.return_value = "READY"
-    modem.get_unread_sms.return_value = []
+    modem.initialize.return_value = True
     modem.set_gps.return_value = True
     modem.get_gps_info.return_value = gps_data
-    modem.delete_sms.return_value = True
     return modem
 
 
@@ -151,47 +150,37 @@ async def test_no_update_failed_on_partial_error(
     assert data is not None
 
 
-# --- Neue Tests: SMS-Löschung ---
+# --- SMS bereit ---
 
 
-async def test_sms_kept_by_default(
-    hass: object, mock_modem: AsyncMock, mock_entry: MagicMock
+@pytest.mark.parametrize(
+    "init_ok,sim,reg,ready",
+    [
+        (True, "READY", 1, True),
+        (True, "READY", 5, True),
+        (True, "READY", 2, False),
+        (True, "SIM PIN", 1, False),
+        (True, None, 1, False),
+        (False, "READY", 1, False),
+    ],
+)
+async def test_sms_ready(
+    hass: object,
+    mock_modem: AsyncMock,
+    mock_entry: MagicMock,
+    init_ok: bool,
+    sim: str | None,
+    reg: int,
+    ready: bool,
 ) -> None:
-    """Ohne Option bleiben SMS auf der SIM."""
-    mock_modem.get_unread_sms.return_value = [
-        SmsData(index=3, sender="+49123", timestamp="t", message="Test")
-    ]
+    """Nur frische Antworten ergeben 'bereit'."""
     coordinator = SIM7600DataUpdateCoordinator(hass, mock_modem, mock_entry)  # type: ignore[arg-type]
     await coordinator._async_update_data()
-    mock_modem.delete_sms.assert_not_called()
-
-
-async def test_sms_deleted_after_reading(
-    hass: object, mock_modem: AsyncMock, mock_entry: MagicMock
-) -> None:
-    """Nach dem Lesen einer SMS wird delete_sms mit korrektem Index aufgerufen."""
-    sms = SmsData(
-        index=3, sender="+49123", timestamp="21/03/25,10:00:00+00", message="Test"
-    )
-    mock_modem.get_unread_sms.return_value = [sms]
-    mock_entry.options = {"delete_sms": True}
-    coordinator = SIM7600DataUpdateCoordinator(hass, mock_modem, mock_entry)  # type: ignore[arg-type]
-    await coordinator._async_update_data()
-    mock_modem.delete_sms.assert_called_once_with(3)
-
-
-async def test_sms_last_sms_updated(
-    hass: object, mock_modem: AsyncMock, mock_entry: MagicMock
-) -> None:
-    """Neue SMS wird als last_sms gespeichert."""
-    sms = SmsData(
-        index=1, sender="+111", timestamp="21/03/25,10:00:00+00", message="Hallo"
-    )
-    mock_modem.get_unread_sms.return_value = [sms]
-    coordinator = SIM7600DataUpdateCoordinator(hass, mock_modem, mock_entry)  # type: ignore[arg-type]
+    mock_modem.initialize.return_value = init_ok
+    mock_modem.get_sim_status.return_value = sim
+    mock_modem.get_registration_status.return_value = reg
     data = await coordinator._async_update_data()
-    assert data["last_sms"] is not None
-    assert data["last_sms"].message == "Hallo"
+    assert data["sms_ready"] is ready
 
 
 # --- Neue Tests: GPS-Timing ---

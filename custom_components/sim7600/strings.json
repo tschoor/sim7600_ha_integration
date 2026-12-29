@@ -11,9 +11,12 @@
           "polling_interval": "Polling Interval (seconds)",
           "gnss_interval": "GNSS Interval (seconds)",
           "debug_mode": "Debug Mode",
-          "delete_sms": "Delete SMS from SIM after reading",
           "sync_location": "Set Home Assistant location from GPS",
-          "location_interval": "Location interval (seconds)"
+          "location_interval": "Location interval (seconds)",
+          "send_attempts": "Send attempts (only if the SMS was not handed over)",
+          "daily_limit": "Daily limit (SMS parts)",
+          "history_days": "Keep SMS list entries (days)",
+          "block_emergency": "Block emergency numbers"
         }
       },
       "discovery_confirm": {
@@ -23,9 +26,12 @@
           "polling_interval": "Polling Interval (seconds)",
           "gnss_interval": "GNSS Interval (seconds)",
           "debug_mode": "Debug Mode",
-          "delete_sms": "Delete SMS from SIM after reading",
           "sync_location": "Set Home Assistant location from GPS",
-          "location_interval": "Location interval (seconds)"
+          "location_interval": "Location interval (seconds)",
+          "send_attempts": "Send attempts (only if the SMS was not handed over)",
+          "daily_limit": "Daily limit (SMS parts)",
+          "history_days": "Keep SMS list entries (days)",
+          "block_emergency": "Block emergency numbers"
         }
       }
     },
@@ -34,7 +40,8 @@
       "unknown": "Unexpected error occurred."
     },
     "abort": {
-      "already_configured": "Device is already configured"
+      "already_configured": "Device is already configured",
+      "not_at_port": "This serial port is not the AT port used by the integration."
     }
   },
   "options": {
@@ -46,9 +53,12 @@
           "polling_interval": "Polling Interval (seconds)",
           "gnss_interval": "GNSS Interval (seconds)",
           "debug_mode": "Debug Mode",
-          "delete_sms": "Delete SMS from SIM after reading",
           "sync_location": "Set Home Assistant location from GPS",
-          "location_interval": "Location interval (seconds)"
+          "location_interval": "Location interval (seconds)",
+          "send_attempts": "Send attempts (only if the SMS was not handed over)",
+          "daily_limit": "Daily limit (SMS parts)",
+          "history_days": "Keep SMS list entries (days)",
+          "block_emergency": "Block emergency numbers"
         }
       }
     }
@@ -67,21 +77,56 @@
           "description": "The message body."
         }
       }
+    },
+    "get_messages": {
+      "name": "Get messages",
+      "description": "Returns the stored SMS list, newest first.",
+      "fields": {
+        "direction": {
+          "name": "Direction",
+          "description": "Only incoming or only outgoing messages."
+        },
+        "since": {
+          "name": "Since",
+          "description": "Only messages from this time on."
+        },
+        "until": {
+          "name": "Until",
+          "description": "Only messages up to this time."
+        }
+      }
     }
   },
-  "entity": {
-    "sensor": {
-      "imei": {
-        "name": "IMEI"
+  "config_subentries": {
+    "recipient": {
+      "entry_type": "SMS recipient",
+      "initiate_flow": {
+        "user": "Add recipient",
+        "reconfigure": "Edit recipient"
       },
-      "firmware_version": {
-        "name": "Firmware Version"
+      "step": {
+        "user": {
+          "title": "Add recipient",
+          "data": {
+            "name": "Name",
+            "number": "Phone number"
+          }
+        },
+        "reconfigure": {
+          "title": "Edit recipient",
+          "data": {
+            "name": "Name",
+            "number": "Phone number"
+          }
+        }
       },
-      "sim_status": {
-        "name": "SIM Status"
+      "error": {
+        "name_required": "Enter a name.",
+        "invalid_number": "Invalid phone number.",
+        "number_in_use": "This number already belongs to a recipient."
       },
-      "last_sms": {
-        "name": "Last SMS"
+      "abort": {
+        "reconfigure_successful": "Recipient updated."
       }
     }
   }

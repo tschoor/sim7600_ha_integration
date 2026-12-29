@@ -7,12 +7,11 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util.location import distance
 
 from .const import (
-    CONF_DELETE_SMS,
     CONF_GNSS_INTERVAL,
     CONF_LOCATION_INTERVAL,
     CONF_POLLING_INTERVAL,
@@ -26,7 +25,10 @@ from .const import (
     LOGGER,
 )
 from .modem import SIM7600Modem
-from .types import GpsData, SmsData
+from .receiver import SmsReceiver
+from .sender import SmsSender
+from .store import SmsStore
+from .types import GpsData
 
 
 class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -38,13 +40,20 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     - State-Persistenz: Letzte bekannte Werte bleiben bei None-Antworten erhalten.
     - UpdateFailed wird nur bei Verbindungsausfall (Exception) geworfen.
     - Der GPS-Zustand wird in jedem Zyklus geprueft.
-    - SMS werden nur geloescht, wenn die Option delete_sms aktiv ist.
+    - Der SMS-Empfang laeuft in jedem Zyklus, die Logik liegt im Empfaenger.
+    - sms_ready beruht nur auf Antworten des laufenden Zyklus.
     """
 
     data: dict[str, Any]
 
     def __init__(
-        self, hass: HomeAssistant, modem: SIM7600Modem, entry: ConfigEntry
+        self,
+        hass: HomeAssistant,
+        modem: SIM7600Modem,
+        entry: ConfigEntry,
+        store: SmsStore | None = None,
+        receiver: SmsReceiver | None = None,
+        sender: SmsSender | None = None,
     ) -> None:
         """Initialize the coordinator."""
         # Polling-Interval: zuerst entry.options, dann entry.data, dann Standardwert
@@ -63,9 +72,11 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ) or entry.data.get(CONF_LOCATION_INTERVAL, DEFAULT_LOCATION_INTERVAL)
         self._gps_refresh_running = False
         self.modem = modem
-        self.delete_sms: bool = entry.options.get(
-            CONF_DELETE_SMS, entry.data.get(CONF_DELETE_SMS, False)
-        )
+        # Nur Tests des Coordinators lassen diese weg
+        self.store: SmsStore = store  # type: ignore[assignment]
+        self.receiver: SmsReceiver = receiver  # type: ignore[assignment]
+        self.sender: SmsSender = sender  # type: ignore[assignment]
+        self._receive_pending = False
         super().__init__(
             hass,
             LOGGER,
@@ -97,7 +108,6 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._cached_gprs_reg_status: int | None = None
         self._cached_sim_status: str | None = None
         self._cached_gps: GpsData | None = None
-        self._cached_last_sms: SmsData | None = None
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch data from SIM7600.
@@ -107,6 +117,9 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         - None-Antwort einzelner AT-Befehle → kein Fehler, letzter Wert bleibt.
         """
         try:
+            # Einstellungen setzen; ein Modem-Reset verwirft sie
+            init_ok = await self.modem.initialize()
+
             # Statische Systeminfo — einmalig abrufen, danach permanent gecacht
             if self.imei is None:
                 self.imei = await self.modem.get_imei()
@@ -148,19 +161,8 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if new_sim_status is not None:
                 self._cached_sim_status = new_sim_status
 
-            # SMS abrufen: jede Nachricht als Event melden
-            for sms in await self.modem.get_unread_sms():
-                self._cached_last_sms = sms
-                self.hass.bus.async_fire(
-                    f"{DOMAIN}_sms_received",
-                    {
-                        "sender": sms.sender,
-                        "message": sms.message,
-                        "timestamp": sms.timestamp,
-                    },
-                )
-                if self.delete_sms:
-                    await self.modem.delete_sms(sms.index)
+            if self.receiver is not None:
+                await self.receiver.async_process()
 
             # GNSS — zeitgesteuert mit gnss_interval
             now = time.time()
@@ -181,11 +183,6 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if new_gps is not None:
                     self._cached_gps = new_gps
                     self.last_gnss_update = now
-                    LOGGER.info(
-                        "GPS fix: lat=%.6f, lon=%.6f",
-                        new_gps.latitude,
-                        new_gps.longitude,
-                    )
 
             self._consecutive_failures = 0
             return {
@@ -201,7 +198,9 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "manufacturer": self.manufacturer,
                 "model": self.model,
                 "sim_status": self._cached_sim_status,
-                "last_sms": self._cached_last_sms,
+                "sms_ready": bool(init_ok)
+                and new_sim_status == "READY"
+                and new_reg in (1, 5),
                 "gps": self._cached_gps,
             }
         except Exception as err:
@@ -212,6 +211,23 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._consecutive_failures,
                 )
             raise UpdateFailed(f"Error communicating with SIM7600: {err}") from err
+
+    @callback
+    def async_schedule_receive(self) -> None:
+        """Empfang ausser der Reihe; mehrere Meldungen werden zusammengefasst."""
+        if self._receive_pending or self.receiver is None:
+            return
+        self._receive_pending = True
+        assert self.config_entry is not None
+        self.config_entry.async_create_background_task(
+            self.hass, self._async_receive(), "sim7600_receive"
+        )
+
+    async def _async_receive(self) -> None:
+        self._receive_pending = False
+        assert self.receiver is not None
+        await self.receiver.async_process()
+        self.async_update_listeners()
 
     async def async_refresh_gps(self, _now: datetime | None = None) -> None:
         """Nur das GPS lesen und den HA-Standort nachfuehren."""

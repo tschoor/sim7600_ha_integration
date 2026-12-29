@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from homeassistant import config_entries, data_entry_flow
 from homeassistant.helpers.service_info.usb import UsbServiceInfo
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.sim7600.const import (
     CONF_BAUD_RATE,
@@ -181,3 +182,67 @@ async def test_options_flow_changes_polling_interval(hass, mock_serial) -> None:
     assert result["data"][CONF_POLLING_INTERVAL] == 30
     assert result["data"][CONF_GNSS_INTERVAL] == 120
     assert result["data"][CONF_DEBUG_MODE] is True
+
+
+# --- Portwahl im USB-Netzmodus (PID 9011) ---
+
+
+def _rndis_ports() -> list[MagicMock]:
+    ports = []
+    for position, interface in enumerate(range(2, 7)):
+        port = MagicMock(
+            vid=0x1E0E,
+            pid=0x9011,
+            serial_number="abc",
+            location=f"1-1.2:1.{interface}",
+            description="SIM7600",
+        )
+        port.device = f"/dev/ttyUSB{position}"
+        ports.append(port)
+    return ports
+
+
+async def _discover(hass, device: str):
+    info = UsbServiceInfo(
+        device=device,
+        vid="1E0E",
+        pid="9011",
+        serial_number="abc",
+        manufacturer="SIMTech",
+        description="SIM7600",
+    )
+    return await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USB}, data=info
+    )
+
+
+async def test_rndis_offers_only_at_port(hass, mock_serial_list, mock_serial) -> None:
+    mock_serial_list.return_value = _rndis_ports()
+    results = [await _discover(hass, f"/dev/ttyUSB{n}") for n in range(5)]
+    assert [r.get("reason") for r in results] == [
+        "not_at_port",
+        "not_at_port",
+        "not_at_port",
+        None,
+        "not_at_port",
+    ]
+    mock_serial.assert_not_called()
+
+
+async def test_rndis_no_second_entry(hass, mock_serial_list) -> None:
+    mock_serial_list.return_value = _rndis_ports()
+    MockConfigEntry(domain=DOMAIN, data={CONF_SERIAL_PORT: "/dev/ttyUSB1"}).add_to_hass(
+        hass
+    )
+    result = await _discover(hass, "/dev/ttyUSB3")
+    assert result["reason"] == "already_configured"
+
+
+async def test_rndis_manual_list_skips_watchdog_port(hass, mock_serial_list) -> None:
+    mock_serial_list.return_value = _rndis_ports()
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    choices = result["data_schema"].schema[CONF_SERIAL_PORT].container
+    assert "/dev/ttyUSB2" not in choices
+    assert "/dev/ttyUSB3" in choices

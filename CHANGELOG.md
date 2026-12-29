@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.0
+
+### Breaking
+- The `device_tracker` entity is replaced by a position sensor.
+- The option `delete_sms` is removed. SMS stay on the SIM until it is nearly full.
+- Requires Home Assistant 2026.10 or newer.
+
+### Added
+- One `notify` entity per recipient, long SMS, send results, retries, daily limit, emergency number block.
+- Persistent SMS list and service `sim7600.get_messages`.
+- Entities SMS Ready, Last Send Error, SIM Storage, SMS History.
+- USB network mode (PID `9011`) is detected.
+
+### Changed
+- The serial port is read continuously; incoming SMS are picked up on `+CMTI` and on every poll.
+- `sim7600_sms_received` fires only after Home Assistant has started and has the new fields `incomplete`
+  and `unreadable`.
+- Logs contain no numbers, texts or coordinates.
+
 ## 0.3.0
 
 ### Added

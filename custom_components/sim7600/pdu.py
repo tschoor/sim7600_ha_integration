@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from .types import Deliver
+
+MAX_PARTS = 5
+
 GSM7 = (
     "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞ\x1bÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?"
     "¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà"
@@ -66,8 +70,22 @@ def _swapped(data: bytes) -> str:
     return digits.rstrip("F")
 
 
-def decode_deliver(pdu: str) -> tuple[str, str, str]:
-    """Empfangene SMS zerlegen in (Absender, Zeitstempel, Text)."""
+def _concatenation(udh: bytes) -> tuple[int, int, int] | None:
+    """(Referenz, Teilzahl, Teilnummer) aus dem User Data Header."""
+    pos = 0
+    while pos + 1 < len(udh):
+        element, size = udh[pos], udh[pos + 1]
+        data = udh[pos + 2 : pos + 2 + size]
+        if element == 0x00 and len(data) == 3:
+            return data[0], data[1], data[2]
+        if element == 0x08 and len(data) == 4:
+            return int.from_bytes(data[:2], "big"), data[2], data[3]
+        pos += 2 + size
+    return None
+
+
+def decode_deliver(pdu: str) -> Deliver:
+    """Empfangene SMS zerlegen."""
     data = bytes.fromhex(pdu)
     pos = 1 + data[0]  # SMSC ueberspringen
     first = data[pos]
@@ -107,29 +125,66 @@ def decode_deliver(pdu: str) -> tuple[str, str, str]:
         skipped = (header * 8 + 6) // 7
         septets = _unpack7(body, length - skipped, skipped * 7)
         text = _decode_gsm7(septets)
-    return sender, timestamp, text
+
+    concat = _concatenation(body[1:header]) if header else None
+    if concat and not 1 <= concat[2] <= concat[1]:
+        concat = None
+    return Deliver(sender, timestamp, text, *(concat or (None, 1, 1)))
 
 
-def encode_submit(number: str, text: str) -> tuple[str, int]:
-    """SMS zum Versand kodieren: (PDU als Hex, Laenge fuer AT+CMGS)."""
+def _split(units: list[list[int]], limit: int) -> list[list[int]]:
+    """Zeichen auf Teile verteilen, ohne eines zu zerschneiden."""
+    parts: list[list[int]] = [[]]
+    for unit in units:
+        if len(parts[-1]) + len(unit) > limit:
+            parts.append([])
+        parts[-1] += unit
+    return parts
+
+
+def _submit(
+    number: str, first: int, dcs: int, length: int, payload: bytes
+) -> tuple[str, int]:
     international = number.startswith("+")
     digits = number.lstrip("+")
     padded = digits + "F" * (len(digits) % 2)
     address = "".join(padded[i + 1] + padded[i] for i in range(0, len(padded), 2))
-
-    septets = _encode_gsm7(text)
-    if septets is not None:
-        if len(septets) > 160:
-            raise ValueError("message longer than 160 characters")
-        dcs, length, payload = 0x00, len(septets), _pack7(septets)
-    else:
-        payload = text.encode("utf-16-be")
-        if len(payload) > 140:
-            raise ValueError("message longer than 70 characters (Unicode)")
-        dcs, length = 0x08, len(payload)
-
     tpdu = (
-        f"0100{len(digits):02X}{'91' if international else '81'}{address}"
+        f"{first:02X}00{len(digits):02X}{'91' if international else '81'}{address}"
         f"00{dcs:02X}{length:02X}{payload.hex().upper()}"
     )
     return "00" + tpdu, len(tpdu) // 2
+
+
+def encode_submit(number: str, text: str, reference: int = 0) -> list[tuple[str, int]]:
+    """SMS zum Versand kodieren: je Teil (PDU als Hex, Laenge fuer AT+CMGS).
+
+    ValueError, wenn der Text mehr als MAX_PARTS Teile braucht.
+    """
+    septets = _encode_gsm7(text)
+    if septets is not None:
+        if len(septets) <= 160:
+            return [_submit(number, 0x01, 0x00, len(septets), _pack7(septets))]
+        units = [_encode_gsm7(char) or [] for char in text]
+        chunks = _split(units, 153)
+    else:
+        payload = text.encode("utf-16-be")
+        if len(payload) <= 140:
+            return [_submit(number, 0x01, 0x08, len(payload), payload)]
+        chunks = _split([list(char.encode("utf-16-be")) for char in text], 134)
+
+    if len(chunks) > MAX_PARTS:
+        raise ValueError(f"message needs more than {MAX_PARTS} SMS")
+
+    result = []
+    for index, chunk in enumerate(chunks, 1):
+        udh = bytes([5, 0, 3, reference & 0xFF, len(chunks), index])
+        if septets is not None:
+            # 1 Fuellbit hinter dem 6-Byte-Header, Header zaehlt 7 Septette
+            bits = sum(value << (7 * i) for i, value in enumerate(chunk)) << 1
+            data = bits.to_bytes((7 * len(chunk) + 8) // 8, "little")
+            result.append(_submit(number, 0x41, 0x00, len(chunk) + 7, udh + data))
+        else:
+            data = udh + bytes(chunk)
+            result.append(_submit(number, 0x41, 0x08, len(data), data))
+    return result
