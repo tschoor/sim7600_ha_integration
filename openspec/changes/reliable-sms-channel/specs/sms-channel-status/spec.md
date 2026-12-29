@@ -1,0 +1,32 @@
+# Spec Delta
+
+## Purpose
+
+Vor einem Alarm erkennbar machen, ob der SMS-Kanal funktioniert und was zuletzt schiefging.
+
+## ADDED Requirements
+
+### Requirement: Anzeige "SMS bereit"
+Das System SHALL anzeigen, ob der Kanal sendebereit ist: Modem antwortet, SIM ist bereit und im Mobilfunknetz angemeldet. Die Anzeige MUST NOT nach einem Fehler einen alten "bereit"-Wert behalten.
+
+#### Scenario: Modem antwortet nicht
+- **WHEN** eine Abfrage des Modems scheitert
+- **THEN** zeigt die Anzeige nicht "bereit"
+
+#### Scenario: Daten weg, SMS möglich
+- **WHEN** nur die Datenverbindung fehlt
+- **THEN** bleibt die Anzeige "bereit"
+
+### Requirement: Letzter Sendefehler
+Das System SHALL den letzten Auftrag mit Ergebnis `Fehler` oder `unbekannt` mit Zeitpunkt, Ergebnis und Grund anzeigen, auch nach späteren Erfolgen und nach Neustarts.
+
+#### Scenario: Erfolg nach Fehler
+- **WHEN** nach einem Fehler eine SMS gesendet wird
+- **THEN** bleibt der letzte Fehler mit seinem Zeitpunkt sichtbar
+
+### Requirement: Speicherbelegung
+Das System SHALL belegte und gesamte Plätze des SMS-Speichers anzeigen.
+
+#### Scenario: Speicher voll mit ungemeldeten SMS
+- **WHEN** kein Platz frei ist und keine gemeldete SMS gelöscht werden kann
+- **THEN** zeigt die Anzeige die volle Belegung und eine Warnung steht im Log

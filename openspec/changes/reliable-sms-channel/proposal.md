@@ -8,18 +8,20 @@ Version 1.0 soll ein SMS-Alarm- und Nachrichtenkanal sein, der auch ohne Datenve
 
 **Empfang**
 
-- Eingehende SMS werden erst gemeldet, wenn Home Assistant vollständig gestartet ist, und nicht doppelt.
+- Eingehende SMS werden erst gemeldet, wenn Home Assistant vollständig gestartet ist, und nicht doppelt. Nach einem Absturz zwischen Melden und Speichern wird lieber erneut gemeldet.
 - SMS bleiben auf der SIM. Nur bei fast vollem Speicher wird die älteste bereits gemeldete gelöscht.
 - Lange SMS werden unterstützt.
+- **BREAKING:** Die Option `delete_sms` entfällt.
+- Beim Upgrade kommen schon gelesene SMS ohne Ereignis in die Liste.
 
 **SMS-Speicher in Home Assistant**
 
 - Home Assistant führt eine dauerhafte, vollständige Liste der SMS mit Zeitstempel, eingehend und ausgehend. Sie übersteht Neustarts.
-- Die Liste ist unabhängig von der SIM: Wird dort gelöscht, bleibt der Eintrag in Home Assistant. Das Vorgehen auf der SIM ändert sich dadurch nicht.
+- Die Liste ist unabhängig von der SIM: Wird dort gelöscht, bleibt der Eintrag in Home Assistant. Das Vorgehen auf der SIM ändert sich dadurch nicht. Einträge verfallen nach einem einstellbaren Höchstalter.
 
 **Senden**
 
-- Wiederholung konfigurierbar (Vorgabe: bis zu 3 Versuche), aber nur, wenn die SMS sicher nicht raus ist. Ein unklares Ergebnis wird gemeldet und nicht wiederholt.
+- Wiederholung konfigurierbar (Vorgabe: bis zu 3 Versuche), aber nur, wenn die SMS sicher nicht raus ist. Ein unklares Ergebnis, auch jede Fehlerantwort nach Übergabe des Textes, wird gemeldet und nicht wiederholt.
 - Mehrere Empfänger als `notify`-Ziele.
 - Lange SMS statt der heutigen Grenze von 160 bzw. 70 Zeichen.
 - Ein konfigurierbares Tageslimit schützt vor SMS-Stürmen und Kosten.
@@ -77,14 +79,13 @@ Keine. Unter `openspec/specs/` gibt es noch keine Specs.
 **Risiken**
 
 - SMS senden und empfangen ist mit dieser SIM und Firmware nie getestet. Scheitert das, ist der ganze Change hinfällig.
-- "Mindestens ein Ereignis" und "keine Doppelten" sind bei einem Absturz zwischen Melden und Speichern nicht beide garantiert.
-- Ob nach einem `+CMS ERROR` die SMS "sicher nicht raus" ist, ist nicht belegt.
+- Nach einem Absturz zwischen Melden und Speichern kann eine Automation zweimal laufen.
+- Weil nach Übergabe des Textes nie wiederholt wird, bleiben manche echte Netzfehler ohne zweiten Versuch.
 - `AT+CRESET` durch den Wächter kann ein laufendes Senden abbrechen.
 - Eine vollständige Liste passt nicht in Entity-Attribute: Sie wächst unbegrenzt, und der Recorder speichert Attribute nur bis 16 KB. Form der Anzeige und Aufbewahrung werden im Design entschieden.
 
 **Offen**
 
-- Was passiert mit der Option `delete_sms`? Sie widerspricht "SMS bleiben auf der SIM".
 - Sollen personenbezogene Daten aus den Logs entfernt werden? Reviewer-Vorschlag, nicht entschieden.
 
 **Standort, entschieden:** `device_tracker` durch Positionssensor ersetzen.
