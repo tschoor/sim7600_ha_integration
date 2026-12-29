@@ -1,6 +1,8 @@
 # Goldfish Annotated Review Report
 
-Status: unresolved
+Status: resolved
+
+Entscheidungen: E1 Dauerleser bleibt in 1.0; E2 Höchstzahl 2000; E3 keine Sperrzeit; E4 beides bleibt im Change. Alle PROPOSE FIX übernommen. Nach den Änderungen kein erneutes Review.
 
 **Target:** `openspec/changes/reliable-sms-channel/`
 **Active Scope Files:** `proposal.md`, `design.md`, `tasks.md`, `specs/*/spec.md` (alle unter dem Zielordner)

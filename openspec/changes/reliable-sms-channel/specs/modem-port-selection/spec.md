@@ -14,7 +14,7 @@ Das System SHALL Modems mit VID `1E0E` und PID `9001` oder `9011` erkennen.
 - **THEN** wird seine Einrichtung genau einmal angeboten
 
 ### Requirement: Fremde Ports schonen
-Das System SHALL bei Erkennung und Auswahl den üblicherweise von anderen Diensten belegten AT-Port (bei `9011`: `ttyUSB2`) nicht vorschlagen und MUST NOT an einen Port Befehle senden, den der Benutzer nicht gewählt hat.
+Das System SHALL bei Erkennung und Auswahl den für andere Dienste reservierten AT-Port (bei `9011`: `ttyUSB2`) nicht vorschlagen und MUST NOT an einen Port Befehle senden, den der Benutzer nicht gewählt hat.
 
 #### Scenario: Mehrere serielle Schnittstellen
 - **WHEN** das Modem mehrere serielle Schnittstellen anbietet
@@ -26,3 +26,7 @@ Das System SHALL eine bestehende Einrichtung beim Upgrade mit demselben Port und
 #### Scenario: Upgrade mit eingerichtetem Modem
 - **WHEN** eine bestehende Installation auf `ttyUSB3` aktualisiert wird
 - **THEN** läuft sie ohne neue Einrichtung weiter und es erscheint kein Erkennungsvorschlag
+
+#### Scenario: Gespeicherter Pfad ohne feste Zuordnung
+- **WHEN** eine bestehende Einrichtung einen Pfad wie `/dev/ttyUSB3` gespeichert hat
+- **THEN** wird er beim Upgrade auf den stabilen Pfad derselben Schnittstelle umgestellt

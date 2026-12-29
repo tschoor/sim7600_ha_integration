@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Eingehende SMS verlustfrei an Home Assistant melden und dabei den begrenzten Speicher der SIM benutzbar halten.
+Eingehende SMS an Home Assistant melden, ohne dass eine ohne Spur verloren geht, und den begrenzten SIM-Speicher benutzbar halten.
 
 ## ADDED Requirements
 
@@ -14,7 +14,7 @@ Das System SHALL für jede eingehende SMS das Ereignis `sim7600_sms_received` mi
 - **THEN** wird das Ereignis nach Abschluss des Starts ausgelöst
 
 ### Requirement: Mindestens einmal, im Normalbetrieb genau einmal
-Das System SHALL jede SMS mindestens einmal melden. Eine bereits als gemeldet gespeicherte SMS MUST NOT erneut gemeldet werden. Die Meldung wird erst nach dem Auslösen als erledigt gespeichert.
+Das System SHALL für jede SMS mindestens einmal das Ereignis auslösen, außer für den Bestand beim Upgrade. Eine bereits als gemeldet gespeicherte SMS MUST NOT erneut gemeldet werden. Die Meldung wird erst nach dem Auslösen als erledigt gespeichert.
 
 #### Scenario: Neustart von Home Assistant oder Modem
 - **WHEN** eine gemeldete SMS nach einem Neustart noch auf der SIM liegt
@@ -25,11 +25,11 @@ Das System SHALL jede SMS mindestens einmal melden. Eine bereits als gemeldet ge
 - **THEN** wird die SMS nach dem Start erneut gemeldet
 
 #### Scenario: Fehler beim Lesen
-- **WHEN** das Lesen mit Zeitüberschreitung oder Portfehler abbricht
+- **WHEN** nach dem ersten Lauf das Lesen mit Zeitüberschreitung oder Portfehler abbricht
 - **THEN** werden die betroffenen SMS bei einer späteren Abfrage gemeldet, auch wenn das Modem sie schon als gelesen führt
 
 ### Requirement: Nicht lesbare SMS bleiben sichtbar
-Das System SHALL eine SMS, deren Inhalt es nicht dekodieren kann, als nicht lesbar melden und MUST NOT sie ungemeldet verwerfen.
+Das System SHALL für eine SMS, die es nicht dekodieren kann, das Ereignis mit `unreadable` auslösen und MUST NOT sie ungemeldet verwerfen.
 
 #### Scenario: Dekodierfehler
 - **WHEN** eine SMS nicht dekodiert werden kann
@@ -44,10 +44,18 @@ Das System SHALL die Teile einer langen SMS zu einer Nachricht mit einem Ereigni
 
 #### Scenario: Teil fehlt
 - **WHEN** eine Stunde nach dem ersten empfangenen Teil noch Teile fehlen
-- **THEN** wird der vorhandene Text gemeldet und als unvollständig gekennzeichnet
+- **THEN** wird der vorhandene Text mit `incomplete` gemeldet
+
+#### Scenario: Teil kommt nach der Meldung
+- **WHEN** nach dieser Meldung ein weiterer Teil eintrifft
+- **THEN** wird er als eigene Nachricht mit `incomplete` gemeldet
+
+#### Scenario: Neustart während der Wartezeit
+- **WHEN** Home Assistant innerhalb der Stunde neu startet
+- **THEN** zählt die Stunde weiter ab dem ersten empfangenen Teil
 
 ### Requirement: Aufbewahrung auf der SIM
-Das System SHALL empfangene SMS auf der SIM belassen. Nur wenn weniger als 5 Plätze frei sind, SHALL es die älteste in Home Assistant gespeicherte SMS löschen, die gemeldet oder beim Upgrade als Bestand übernommen wurde, bis wieder 5 Plätze frei sind.
+Das System SHALL empfangene SMS auf der SIM belassen. Nur wenn weniger als 5 Plätze frei sind, SHALL es die älteste als gemeldet oder als Bestand vermerkte SMS löschen, auch wenn ihr Listeneintrag verfallen ist, bis wieder 5 Plätze frei sind.
 
 #### Scenario: Genug Platz
 - **WHEN** mindestens 5 Plätze frei sind
@@ -55,7 +63,7 @@ Das System SHALL empfangene SMS auf der SIM belassen. Nur wenn weniger als 5 Pl�
 
 #### Scenario: Speicher fast voll
 - **WHEN** weniger als 5 Plätze frei sind
-- **THEN** werden nur die ältesten gemeldeten oder als Bestand übernommenen SMS gelöscht; noch offene bleiben erhalten
+- **THEN** werden nur die ältesten gemeldeten oder als Bestand vermerkten SMS gelöscht; offene (Ereignis noch nicht ausgelöst) bleiben erhalten
 
 ### Requirement: Keine Option zum Sofortlöschen
 Das System SHALL die bisherige Option `delete_sms` nicht mehr anbieten und ihren gespeicherten Wert MUST ignorieren.
@@ -65,7 +73,7 @@ Das System SHALL die bisherige Option `delete_sms` nicht mehr anbieten und ihren
 - **THEN** lädt die Integration ohne Fehler und löscht nur noch bei fast vollem Speicher
 
 ### Requirement: Bestand beim Upgrade
-Das System SHALL beim ersten Start nach dem Upgrade bereits als gelesen geführte SMS ohne Ereignis in die SMS-Liste übernehmen und ungelesene wie neue SMS melden.
+Das System SHALL beim ersten Start nach dem Upgrade bereits als gelesen geführte SMS ohne Ereignis in die SMS-Liste übernehmen und ungelesene wie neue SMS melden. Bricht dieser erste Lauf ab, dürfen vom Modem schon als gelesen geführte SMS als Bestand gelten.
 
 #### Scenario: Alte und neue SMS auf der SIM
 - **WHEN** beim ersten Start gelesene und ungelesene SMS auf der SIM liegen

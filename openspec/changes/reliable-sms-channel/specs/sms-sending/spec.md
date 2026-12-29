@@ -14,7 +14,7 @@ Das System SHALL SMS über den Dienst `sim7600.send_sms` (`number`, `message`) u
 - **THEN** wird der Text an dessen Nummer gesendet
 
 #### Scenario: Senden ohne Datenverbindung
-- **WHEN** die Datenverbindung fehlt, das Modem aber im Mobilfunknetz angemeldet ist und SMS möglich sind
+- **WHEN** die Datenverbindung fehlt, das Modem aber antwortet, die SIM bereit und im Mobilfunknetz angemeldet ist
 - **THEN** wird die SMS gesendet
 
 ### Requirement: Lange SMS
@@ -22,7 +22,7 @@ Das System SHALL Texte, die nicht in eine SMS passen, als zusammengehörige lang
 
 #### Scenario: Text mit mehreren Teilen
 - **WHEN** ein Text länger als eine SMS, aber nicht länger als 5 Teile ist
-- **THEN** kommt er als eine zusammengehörige Nachricht an
+- **THEN** werden alle Teile als zusammengehörige Nachricht an das Netz übergeben
 
 #### Scenario: Text zu lang
 - **WHEN** ein Text mehr als 5 Teile bräuchte
@@ -40,11 +40,15 @@ Jeder Sendeauftrag SHALL sichtbar mit genau einem Ergebnis enden: `gesendet` (vo
 - **THEN** ist das Ergebnis `unbekannt` und der Fehlercode wird angezeigt
 
 #### Scenario: Lange SMS nur teilweise angenommen
-- **WHEN** ein Teil angenommen wurde und ein späterer Teil scheitert
-- **THEN** ist das Ergebnis `unbekannt`
+- **WHEN** ein Teil übergeben wurde und ein späterer Teil scheitert, auch vor seiner Übergabe
+- **THEN** ist das Ergebnis `unbekannt` und nichts wird wiederholt
+
+#### Scenario: Aufruf abgebrochen
+- **WHEN** der Aufruf abgebrochen wird
+- **THEN** ist das Ergebnis `unbekannt`, falls Text übergeben wurde, sonst `Fehler`
 
 ### Requirement: Wiederholung nur ohne Doppelrisiko
-Das System SHALL einen Sendeauftrag nur wiederholen, wenn der betroffene Text nie an das Modem übergeben wurde. Die Zahl der Versuche ist von 1 bis 5 einstellbar, Vorgabe 3.
+Das System SHALL einen Sendeauftrag nur wiederholen, solange noch kein Teil davon an das Modem übergeben wurde. Die Übergabe beginnt mit dem ersten geschriebenen Byte. Die Zahl der Versuche ist von 1 bis 5 einstellbar, Vorgabe 3.
 
 #### Scenario: Modem vor der Übergabe nicht erreichbar
 - **WHEN** der Versuch scheitert, bevor der Text übergeben wurde
@@ -55,7 +59,7 @@ Das System SHALL einen Sendeauftrag nur wiederholen, wenn der betroffene Text ni
 - **THEN** wird nicht wiederholt
 
 ### Requirement: Tageslimit
-Das System SHALL die Zahl gesendeter SMS-Teile je Kalendertag (Ortszeit) begrenzen. Das Limit ist einstellbar, Vorgabe 20. Teile mit Ergebnis `unbekannt` zählen mit. Der Zähler MUST Neustarts überstehen.
+Das System SHALL die Zahl gesendeter SMS-Teile je Kalendertag (Ortszeit) begrenzen. Das Limit ist einstellbar, Vorgabe 20. Jeder Teil zählt ab seiner Übergabe, unabhängig vom Ergebnis; nicht übergebene Teile zählen nicht. Der Zähler MUST Neustarts überstehen.
 
 #### Scenario: Limit erreicht
 - **WHEN** ein Auftrag mehr Teile braucht, als das Limit heute noch zulässt
@@ -69,7 +73,7 @@ Das System SHALL die Zahl gesendeter SMS-Teile je Kalendertag (Ortszeit) begrenz
 Das System SHALL bei eingeschalteter Sperre das Senden an Notrufnummern, mindestens `110`, `112`, `911` und `999`, ablehnen. Die Sperre ist eine Option und standardmäßig an.
 
 #### Scenario: Notrufnummer bei aktiver Sperre
-- **WHEN** an `112` gesendet werden soll, auch mit Leerzeichen oder Trennzeichen geschrieben
+- **WHEN** an `112` gesendet werden soll, auch mit Leerzeichen oder den Zeichen `/ ( ) - .` geschrieben
 - **THEN** wird nichts gesendet und ein Fehler gemeldet
 
 #### Scenario: Sperre ausgeschaltet

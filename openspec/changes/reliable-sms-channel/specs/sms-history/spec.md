@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Ein dauerhaftes, von der SIM unabhängiges Protokoll aller empfangenen und gesendeten SMS in Home Assistant.
+Eine dauerhafte, von der SIM unabhängige SMS-Liste in Home Assistant für empfangene und gesendete SMS.
 
 ## ADDED Requirements
 
-### Requirement: Vollständige Liste
-Das System SHALL jede empfangene SMS und jeden Sendeauftrag, auch abgelehnte, in einer Liste führen, mit Richtung, Rufnummer, Text, Zeitstempel und bei gesendeten dem Ergebnis.
+### Requirement: Alle SMS bis zur Grenze
+Das System SHALL jede empfangene SMS und jeden Sendeauftrag, auch abgelehnte, in einer Liste führen, bis Höchstalter oder Höchstzahl erreicht sind, mit Richtung, Rufnummer, Text, Zeitstempel und bei gesendeten dem Ergebnis.
 
 #### Scenario: Gemischter Verlauf
 - **WHEN** eine SMS empfangen und eine gesendet wurde
@@ -38,3 +38,17 @@ Das System SHALL Einträge entfernen, die länger als ein einstellbares Höchsta
 #### Scenario: Abgelaufen, aber noch auf der SIM
 - **WHEN** die zugehörige SMS noch auf der SIM liegt
 - **THEN** wird weder ein Ereignis ausgelöst noch der Eintrag neu angelegt
+
+### Requirement: Höchstzahl
+Das System SHALL höchstens 2000 Einträge führen und beim Überschreiten den ältesten entfernen.
+
+#### Scenario: Liste voll
+- **WHEN** ein Eintrag zu 2000 vorhandenen hinzukommt
+- **THEN** wird der älteste entfernt
+
+### Requirement: Löschen beim Entfernen
+Das System SHALL die gespeicherte Liste löschen, wenn die Integration entfernt wird.
+
+#### Scenario: Integration entfernt
+- **WHEN** der Benutzer die Integration entfernt
+- **THEN** bleiben keine SMS-Texte oder Rufnummern in ihrem Speicher zurück
