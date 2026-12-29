@@ -61,6 +61,6 @@ Zusätzlich: Die Integration vorher in HA deaktivieren und danach wieder aktivie
 ## 7. Abnahme
 
 - [x] 7.1 Die lokale Prüfung läuft ohne Fehler.
-- [ ] 7.2 Am Gerät, nach Zustimmung: HA-Backup erstellen, Update einspielen, kurze und lange SMS senden, eine SMS während eines HA-Neustarts empfangen und das Ereignis prüfen.
+- [x] 7.2 Am Gerät, nach Zustimmung: HA-Backup erstellen, Update einspielen, kurze und lange SMS senden, eine SMS während eines HA-Neustarts empfangen und das Ereignis prüfen.
 - [ ] 7.3 Am Gerät, nach Zustimmung: auf 0.3.0 zurückgehen (lädt, sendet, Tracker vorhanden), Speicherdatei umbenennen und erneut upgraden.
 - [ ] 7.4 Senden ohne Datenverbindung prüfen: am Gerät nur, wenn die Verbindung ohne Netz- oder APN-Änderung ausfällt (z. B. Datenvolumen erschöpft); sonst gilt der Test mit simuliertem Modem als Nachweis.

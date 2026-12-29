@@ -24,9 +24,13 @@ und `DEVELOPMENT_WORKFLOW.md` (Git Flow).
 - Installiert ist die Testversion 1.0.0-dev.9982642 (29.12.2026, manuell nach
   `/opt/homeassistant/custom_components/`, kein HACS), "SMS Ready" an; `sync_location` an.
 
+## Am Gerät geprüft (1.0.0-dev.9982642, 29.12.2026)
+
+Kurze und lange SMS in beide Richtungen, Empfang während eines HA-Neustarts.
+
 ## Noch ungetestet am Gerät
 
-Verhalten bei `AT+CRESET`, lange SMS, Meldungen (`+CMTI`) an `ttyUSB3`, Portreihenfolge.
+Verhalten bei `AT+CRESET`, Rückweg auf 0.3.0, Position, Meldungen (`+CMTI`) an `ttyUSB3`, Portreihenfolge.
 Laut Autor (29.12.2026) funktionieren SMS; getestet mit 0.3.0.
 
 ## Regeln für Tests am Gerät
