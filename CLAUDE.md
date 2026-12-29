@@ -5,13 +5,10 @@ und `DEVELOPMENT_WORKFLOW.md` (Git Flow).
 
 ## Stand (29.12.2026)
 
-- Ziel: Version 1.0 als zuverlässiger SMS-Alarm- und Nachrichtenkanal.
-- Konzept und Entscheidungen: `concepts_brief.md` (Abschnitt "Festgelegt" ist verbindlich,
-  der Rest sind Vorschläge der Reviewer).
-- Nächster Schritt: `egm-draft` im Format OpenSpec **full**, Grundlage `concepts_brief.md`.
-  Benötigt `openspec` >= 1.2.0, < 2.0.0 (`npm install -g @fission-ai/openspec@^1.2.0`).
-  Noch nicht angelegt: `openspec/`.
-- `docs/SPECIFICATION.md` ist veraltet (z. B. SMS im Textmodus). Der Code gilt.
+- Version 1.0.0 ist implementiert und mit simuliertem Modem getestet, aber nicht veröffentlicht und
+  **nicht am Gerät geprüft**.
+- Offen: `openspec/changes/reliable-sms-channel/tasks.md`, Gruppe 1 (Stufe 0) und 7.2 bis 7.4.
+- Konzept: `concepts_brief.md`; Verhalten und Aufbau: `openspec/changes/reliable-sms-channel/`.
 - AT-Handbuch (ganze Serie, Firmware kann abweichen):
   https://www.waveshare.com/w/upload/a/af/SIM7500_SIM7600_Series_AT_Command_Manual_V3.00.pdf
 

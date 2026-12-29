@@ -14,3 +14,23 @@ send_sms:
       required: true
       selector:
         text:
+get_messages:
+  name: Get messages
+  description: Returns the stored SMS list, newest first.
+  fields:
+    direction:
+      name: Direction
+      description: Only incoming or only outgoing messages.
+      selector:
+        select:
+          options:
+            - in
+            - out
+    since:
+      name: Since
+      selector:
+        datetime:
+    until:
+      name: Until
+      selector:
+        datetime:

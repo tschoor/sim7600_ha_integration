@@ -118,11 +118,13 @@ Rufnummern, SMS-Texte und Koordinaten erscheinen auf keiner Log-Stufe der Integr
 
 Rejected by author: Klartext im Debug-Modus (ein vergessener Schalter schreibt alles mit); unverändert lassen.
 
-### D7: Portwahl über die USB-Schnittstellennummer
+### D7: Portwahl über die Reihenfolge der USB-Schnittstellen
 
-Die Nummer kommt aus dem Suffix `-ifNN-` des `by-id`-Pfads. Bei PID `9011` bietet die Erkennung nur die Schnittstelle an, die heute `ttyUSB3` entspricht (angenommen `if03`), und bricht für alle anderen ab, ohne sie zu öffnen. Die manuelle Auswahl lässt die Wächter-Schnittstelle (angenommen `if02`) weg. Gibt es schon einen Eintrag, dessen Port zum selben USB-Gerät gehört, wird nichts angeboten.
+Die seriellen Schnittstellen eines Modems (VID `1E0E`, PID `9011`) werden nach ihrer USB-Schnittstellennummer sortiert. Die dritte (heute `ttyUSB2`) gehört dem Wächter, die vierte (`ttyUSB3`) nutzt die Integration. Die Erkennung bietet nur die vierte an und öffnet keinen Port; die manuelle Auswahl lässt die dritte weg. Gehört der Port eines vorhandenen Eintrags zum selben Modem, wird nichts angeboten.
 
-Ein gespeicherter Pfad `/dev/ttyUSB*` wird beim Upgrade einmalig auf den `by-id`-Pfad desselben Geräts umgeschrieben, weil sich die Nummern nach einem Reset ändern können. Die Schnittstellennummern prüft Stufe 0.
+Gegenüber der ersten Fassung zählt die Reihenfolge statt einer festen Nummer: Im Netzmodus belegt die Netzwerkschnittstelle vermutlich die ersten Nummern. Stufe 0 prüft die Reihenfolge.
+
+Ein gespeicherter Pfad `/dev/ttyUSB*` wird beim Setup auf den `by-id`-Pfad desselben Geräts umgeschrieben, weil sich die Nummern nach einem Reset ändern können.
 
 ### D8: Positionssensor mit Zeitpunkt als Zustand
 
@@ -194,6 +196,6 @@ Die HA-Integration `sms` (Gammu) ersetzt diesen Entwurf nur, wenn sie alle drei 
 Klärt Stufe 0:
 
 - Kommen `+CMTI`-Meldungen an `ttyUSB3` an?
-- Sind die Schnittstellennummern in D7 richtig?
+- Stimmt die Reihenfolge der Schnittstellen in D7?
 - Unterstützt die Firmware lange SMS, `CPMS` und `CNMI` wie angenommen? Liegen SMS im Modemspeicher (`ME`)?
 - Ist `CREG` verlässlich genug für die Prüfung in D4?
