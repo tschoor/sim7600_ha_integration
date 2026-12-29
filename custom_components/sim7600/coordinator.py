@@ -31,7 +31,7 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     - State-Persistenz: Letzte bekannte Werte bleiben bei None-Antworten erhalten.
     - UpdateFailed wird nur bei Verbindungsausfall (Exception) geworfen.
     - GPS-Aktivierung wird bei Fehler in jedem Zyklus erneut versucht.
-    - SMS werden nach dem Auslesen aus dem Modem-Speicher gelöscht.
+    - SMS werden nicht gelöscht.
     """
 
     def __init__(
@@ -129,12 +129,10 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if new_sim_status is not None:
                 self._cached_sim_status = new_sim_status
 
-            # SMS abrufen und nach dem Lesen löschen (verhindert Speicherüberlauf)
+            # SMS abrufen; sie bleiben als gelesen auf der SIM
             messages = await self.modem.get_unread_sms()
             if messages:
                 self._cached_last_sms = messages[-1]
-                for sms in messages:
-                    await self.modem.delete_sms(sms.index)
 
             # GNSS — zeitgesteuert mit gnss_interval
             now = time.time()
@@ -175,6 +173,7 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             }
         except Exception as err:
             self._consecutive_failures += 1
+            self.gps_enabled = False  # nach Modem-Reset GPS neu einschalten
             if self._consecutive_failures > 3:
                 LOGGER.warning(
                     "SIM7600 unreachable for %d consecutive update cycles",

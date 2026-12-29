@@ -46,6 +46,22 @@ class SIM7600Modem:
             self._reader = None
             self._writer = None
 
+    def _drop(self) -> None:
+        """Port nach einem Fehler schliessen; der naechste Aufruf oeffnet neu."""
+        writer, self._reader, self._writer = self._writer, None, None
+        if writer is not None:
+            try:
+                writer.close()
+            except OSError:
+                pass
+
+    async def _readline(self, timeout: float) -> bytes:
+        """Zeile lesen; Dateiende ist ein Verbindungsfehler, keine Leerzeile."""
+        line = await asyncio.wait_for(self._reader.readline(), timeout)
+        if not line:
+            raise ConnectionError("Serial port closed")
+        return line
+
     async def send_command(self, command: str, timeout: float = 5.0) -> list[str]:
         """Send an AT command and return the response lines."""
         async with self._lock:
@@ -53,29 +69,31 @@ class SIM7600Modem:
             if self._writer is None or self._reader is None:
                 return []
 
-            LOGGER.debug("Sending AT command: %s", command)
-            self._writer.write(f"{command}\r\n".encode())
-            await self._writer.drain()
-
-            lines = []
             try:
-                while True:
-                    line_bytes = await asyncio.wait_for(
-                        self._reader.readline(), timeout
-                    )
-                    line = line_bytes.decode().strip()
-                    if self.debug:
-                        LOGGER.log(5, "Trace: Raw line: %s", line)
-                    if not line:
-                        continue
-                    lines.append(line)
-                    if line in ("OK", "ERROR"):
-                        break
-            except asyncio.TimeoutError:
-                LOGGER.warning("Timeout waiting for response to: %s", command)
+                LOGGER.debug("Sending AT command: %s", command)
+                self._writer.write(f"{command}\r\n".encode())
+                await self._writer.drain()
 
-            LOGGER.debug("Response: %s", lines)
-            return lines
+                lines = []
+                try:
+                    while True:
+                        line_bytes = await self._readline(timeout)
+                        line = line_bytes.decode().strip()
+                        if self.debug:
+                            LOGGER.log(5, "Trace: Raw line: %s", line)
+                        if not line or line == command:  # Echo des Modems
+                            continue
+                        lines.append(line)
+                        if line in ("OK", "ERROR"):
+                            break
+                except asyncio.TimeoutError:
+                    LOGGER.warning("Timeout waiting for response to: %s", command)
+
+                LOGGER.debug("Response: %s", lines)
+                return lines
+            except (OSError, EOFError):
+                self._drop()
+                raise
 
     async def get_signal_quality(self) -> int | None:
         """Get RSSI signal quality (0-31 or 99)."""
@@ -122,7 +140,7 @@ class SIM7600Modem:
         lines = await self.send_command("AT+CGMR")
         for line in lines:
             if line and line not in ("OK", "ERROR"):
-                return line.replace("Revision:", "").strip()
+                return line.replace("+CGMR:", "").replace("Revision:", "").strip()
         return None
 
     async def get_manufacturer(self) -> str | None:
@@ -172,43 +190,47 @@ class SIM7600Modem:
             if self._writer is None or self._reader is None:
                 return False
 
-            # Set text mode
-            self._writer.write(b"AT+CMGF=1\r\n")
-            await self._writer.drain()
-            await self._reader.readuntil(b"OK\r\n")
-
-            # Start SMS
-            LOGGER.debug("Sending SMS to %s", number)
-            self._writer.write(f'AT+CMGS="{number}"\r\n'.encode())
-            await self._writer.drain()
-
-            # Wait for >
             try:
-                response = await asyncio.wait_for(
-                    self._reader.readuntil(b"> "), timeout=5
-                )
-                if b"> " not in response:
-                    return False
-            except asyncio.TimeoutError:
-                LOGGER.warning("Timeout waiting for SMS prompt")
-                return False
+                # Set text mode
+                self._writer.write(b"AT+CMGF=1\r\n")
+                await self._writer.drain()
+                await asyncio.wait_for(self._reader.readuntil(b"OK\r\n"), 5)
 
-            # Send message body and Ctrl+Z
-            self._writer.write(f"{message}\x1a".encode())
-            await self._writer.drain()
+                # Start SMS
+                LOGGER.debug("Sending SMS to %s", number)
+                self._writer.write(f'AT+CMGS="{number}"\r\n'.encode())
+                await self._writer.drain()
 
-            # Wait for OK
-            try:
-                while True:
-                    line_bytes = await asyncio.wait_for(self._reader.readline(), 10)
-                    line = line_bytes.decode().strip()
-                    if line == "OK":
-                        return True
-                    if line == "ERROR":
+                # Wait for >
+                try:
+                    response = await asyncio.wait_for(
+                        self._reader.readuntil(b"> "), timeout=5
+                    )
+                    if b"> " not in response:
                         return False
-            except asyncio.TimeoutError:
-                LOGGER.warning("Timeout waiting for SMS confirmation")
-                return False
+                except asyncio.TimeoutError:
+                    LOGGER.warning("Timeout waiting for SMS prompt")
+                    return False
+
+                # Send message body and Ctrl+Z
+                self._writer.write(f"{message}\x1a".encode())
+                await self._writer.drain()
+
+                # Wait for OK
+                try:
+                    while True:
+                        line_bytes = await self._readline(10)
+                        line = line_bytes.decode().strip()
+                        if line == "OK":
+                            return True
+                        if line == "ERROR":
+                            return False
+                except asyncio.TimeoutError:
+                    LOGGER.warning("Timeout waiting for SMS confirmation")
+                    return False
+            except (OSError, EOFError):
+                self._drop()
+                raise
 
     async def get_unread_sms(self) -> list[SmsData]:
         """Check for unread SMS messages and return them with their storage index."""
@@ -317,7 +339,7 @@ class SIM7600Modem:
                         longitude = -longitude
 
                     altitude = float(alt_str)
-                    speed = float(speed_str)
+                    speed = round(float(speed_str) * 1.852, 1)  # Knoten -> km/h
 
                     return GpsData(
                         latitude=latitude,
