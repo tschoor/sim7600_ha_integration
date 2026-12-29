@@ -200,15 +200,18 @@ GNSS wird im gleichen `_async_update_data()`-Aufruf abgerufen, aber nur wenn `no
 
 ### 6.4 SMS-Verwaltung
 
-- Ungelesene SMS werden in jedem Netzwerk-Polling-Zyklus abgerufen (`AT+CMGL="REC UNREAD"`).
-- Nach erfolgreichem Auslesen **müssen** SMS aus dem Modem-Speicher gelöscht werden (`AT+CMGD=<index>,0`), um Speicherüberlauf zu verhindern.
-- `last_sms` wird nur überschrieben wenn neue Nachricht eintrifft. Alte Nachricht bleibt erhalten.
+- Ungelesene SMS werden in jedem Polling-Zyklus im PDU-Modus abgerufen (`AT+CMGF=0`, `AT+CMGL=0`).
+- Jede Nachricht löst das Event `sim7600_sms_received` aus (`sender`, `message`, `timestamp`).
+- SMS bleiben auf der SIM. Gelöscht (`AT+CMGD=<index>,0`) wird nur mit der Option `delete_sms`.
+- `last_sms` wird nur überschrieben, wenn eine neue Nachricht eintrifft.
+- Versand im PDU-Modus; die Rufnummer wird geprüft, der Text kodiert übertragen.
 
 ### 6.5 Retry-Verhalten
 
-- Bei AT-Timeout oder `ERROR`-Antwort: Einzelner Retry nach 500 ms für kritische Befehle (GPS-Aktivierung, SMS-Versand).
-- Nicht-kritische Abfragen (RSSI, Operator etc.): kein Retry im gleichen Zyklus, Retry im nächsten Polling-Zyklus.
-- Bei dauerhafter Verbindungslosigkeit (>3 aufeinanderfolgende `UpdateFailed`): Meldung im HA-Log auf WARNING-Level.
+- Timeout oder Portfehler: Port schließen, `UpdateFailed`, Neuverbindung im nächsten Zyklus.
+- Der GPS-Zustand wird in jedem Zyklus mit `AT+CGPS?` geprüft.
+- Bei dauerhafter Verbindungslosigkeit (>3 aufeinanderfolgende `UpdateFailed`): WARNING im HA-Log.
+- SMS-Versand wird nicht automatisch wiederholt (Gefahr doppelter Nachrichten).
 
 ### 6.6 Statische Daten (einmaliger Abruf)
 
@@ -268,12 +271,12 @@ EMPFANG: readline() bis "OK" oder "ERROR" (Default-Timeout: 5 s)
 ```python
 @dataclass
 class GpsData:
-    latitude: float     # Dezimalgrad, N=positiv, S=negativ
-    longitude: float    # Dezimalgrad, E=positiv, W=negativ
-    altitude: float     # Meter über Meeresspiegel
-    speed: float        # km/h (Bodengeschwindigkeit)
-    date: str           # Format: DDMMYY (z. B. "250321")
-    time: str           # Format: HHMMSS.S (z. B. "023504.0")
+    latitude: float  # Dezimalgrad, N=positiv, S=negativ
+    longitude: float  # Dezimalgrad, E=positiv, W=negativ
+    altitude: float  # Meter über Meeresspiegel
+    speed: float  # km/h (Bodengeschwindigkeit)
+    date: str  # Format: DDMMYY (z. B. "250321")
+    time: str  # Format: HHMMSS.S (z. B. "023504.0")
 ```
 
 **GPS-Parsing** (`AT+CGPSINFO`-Antwort):
@@ -290,10 +293,10 @@ class GpsData:
 ```python
 @dataclass
 class SmsData:
-    index: int       # Speicher-Index für AT+CMGD
-    sender: str      # Rufnummer des Absenders
-    timestamp: str   # Format: "YY/MM/DD,HH:MM:SS+TZ"
-    message: str     # Nachrichtentext
+    index: int  # Speicher-Index für AT+CMGD
+    sender: str  # Rufnummer des Absenders
+    timestamp: str  # Format: "YY/MM/DD,HH:MM:SS+TZ"
+    message: str  # Nachrichtentext
 ```
 
 ---
@@ -304,12 +307,12 @@ class SmsData:
 @dataclass
 class CoordinatorData:
     # Netzwerk
-    rssi: int | None              # 0–31 (Rohwert)
-    signal_dbm: float | None      # -113 + rssi * 2
+    rssi: int | None  # 0–31 (Rohwert)
+    signal_dbm: float | None  # -113 + rssi * 2
     operator: str | None
-    network_mode: str | None      # z. B. "LTE", "GSM", "WCDMA"
-    system_mode: str | None       # z. B. "Online", "Limited service"
-    reg_status: int | None        # 1=registriert, 5=Roaming
+    network_mode: str | None  # z. B. "LTE", "GSM", "WCDMA"
+    system_mode: str | None  # z. B. "Online", "Limited service"
+    reg_status: int | None  # 1=registriert, 5=Roaming
     gprs_reg_status: int | None
 
     # Diagnostik (gecacht, nie None nach erstem Erfolg)
@@ -317,10 +320,10 @@ class CoordinatorData:
     firmware: str | None
     manufacturer: str | None
     model: str | None
-    sim_status: str | None        # z. B. "READY", "SIM PIN"
+    sim_status: str | None  # z. B. "READY", "SIM PIN"
 
     # SMS
-    last_sms: SmsData | None      # letzte empfangene SMS
+    last_sms: SmsData | None  # letzte empfangene SMS
 
     # GPS (letzter erfolgreicher Fix, bleibt bis neuer Fix)
     gps: GpsData | None

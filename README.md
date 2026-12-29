@@ -15,7 +15,9 @@ This custom integration allows you to connect a SIM7600 4G & GPS module to Home 
     *   SIM card status
 *   **SMS Support**:
     *   Send SMS via `sim7600.send_sms` service
-    *   Sensor for the last received SMS (with sender and timestamp attributes)
+    *   Sensor for the last received SMS (with message, sender and timestamp attributes)
+    *   Event `sim7600_sms_received` for every incoming SMS
+    *   SMS stay on the SIM unless the option *Delete SMS* is enabled (a full SIM rejects new messages)
 *   **GPS Tracking**:
     *   Integrated as a `device_tracker` entity (latitude, longitude, altitude)
 *   **Setup**: 
@@ -39,12 +41,13 @@ This custom integration allows you to connect a SIM7600 4G & GPS module to Home 
 1. Go to **Settings** -> **Devices & Services**.
 2. Click **+ Add Integration**.
 3. Search for **SIM7600 4G & GPS Gateway**.
-4. Select the serial port (e.g., `/dev/ttyUSB2`) and baud rate.
+4. Select the serial port and baud rate. Use an AT port that no other program uses
+   (on a SIM7600 in USB network mode typically `/dev/ttyUSB2` or `/dev/ttyUSB3`).
 
 ## Services
 *   `sim7600.send_sms`:
     *   `number`: Recipient's phone number.
-    *   `message`: Message text.
+    *   `message`: Message text (max. 160 characters, 70 with characters outside the GSM alphabet).
 
 ---
 *Built with ❤️ for Home Assistant.*

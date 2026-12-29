@@ -9,6 +9,7 @@ from typing import Any
 import serial_asyncio_fast
 
 from .const import LOGGER
+from .pdu import decode_deliver, encode_submit
 from .types import GpsData, SmsData
 
 
@@ -23,31 +24,28 @@ class SIM7600Modem:
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._lock = asyncio.Lock()
+        self._closed = False
 
     async def connect(self) -> None:
         """Connect to the modem."""
+        if self._closed:
+            raise ConnectionError("Modem connection has been closed")
         if self._reader is None:
-            try:
-                (
-                    self._reader,
-                    self._writer,
-                ) = await serial_asyncio_fast.open_serial_connection(
-                    url=self.port, baudrate=self.baudrate
-                )
-            except Exception as err:
-                LOGGER.error("Failed to connect to SIM7600 on %s: %s", self.port, err)
-                raise
+            (
+                self._reader,
+                self._writer,
+            ) = await serial_asyncio_fast.open_serial_connection(
+                url=self.port, baudrate=self.baudrate
+            )
 
     async def disconnect(self) -> None:
-        """Disconnect from the modem."""
-        if self._writer is not None:
-            self._writer.close()
-            await self._writer.wait_closed()
-            self._reader = None
-            self._writer = None
+        """Endgueltig trennen; spaetere Befehle oeffnen den Port nicht mehr."""
+        async with self._lock:
+            self._closed = True
+            self._drop()
 
     def _drop(self) -> None:
-        """Port nach einem Fehler schliessen; der naechste Aufruf oeffnet neu."""
+        """Port schliessen; der naechste Aufruf oeffnet neu."""
         writer, self._reader, self._writer = self._writer, None, None
         if writer is not None:
             try:
@@ -55,45 +53,58 @@ class SIM7600Modem:
             except OSError:
                 pass
 
-    async def _readline(self, timeout: float) -> bytes:
-        """Zeile lesen; Dateiende ist ein Verbindungsfehler, keine Leerzeile."""
-        line = await asyncio.wait_for(self._reader.readline(), timeout)
-        if not line:
-            raise ConnectionError("Serial port closed")
-        return line
+    async def _write(self, data: str) -> None:
+        assert self._writer is not None
+        self._writer.write(data.encode("ascii"))
+        await self._writer.drain()
 
-    async def send_command(self, command: str, timeout: float = 5.0) -> list[str]:
-        """Send an AT command and return the response lines."""
-        async with self._lock:
-            await self.connect()
-            if self._writer is None or self._reader is None:
-                return []
-
-            try:
-                LOGGER.debug("Sending AT command: %s", command)
-                self._writer.write(f"{command}\r\n".encode())
-                await self._writer.drain()
-
-                lines = []
-                try:
-                    while True:
-                        line_bytes = await self._readline(timeout)
-                        line = line_bytes.decode().strip()
-                        if self.debug:
-                            LOGGER.log(5, "Trace: Raw line: %s", line)
-                        if not line or line == command:  # Echo des Modems
-                            continue
-                        lines.append(line)
-                        if line in ("OK", "ERROR"):
-                            break
-                except asyncio.TimeoutError:
-                    LOGGER.warning("Timeout waiting for response to: %s", command)
-
-                LOGGER.debug("Response: %s", lines)
+    async def _read_response(self, echo: str) -> list[str]:
+        """Zeilen bis zum Abschlusscode lesen."""
+        assert self._reader is not None
+        lines: list[str] = []
+        while True:
+            raw = await self._reader.readline()
+            if not raw:
+                raise ConnectionError("Serial port closed")
+            line = raw.decode(errors="replace").strip()
+            if not line or line == echo:
+                continue
+            lines.append(line)
+            if line in ("OK", "ERROR") or line.startswith(("+CME ERROR", "+CMS ERROR")):
                 return lines
-            except (OSError, EOFError):
+
+    async def send_command(self, command: str, limit: float = 10.0) -> list[str]:
+        """Send an AT command and return the response lines.
+
+        Bei Timeout oder Portfehler wird der Port geschlossen und die Exception
+        weitergereicht, damit keine verspaetete Antwort dem naechsten Befehl
+        zugeordnet wird.
+        """
+        async with self._lock:
+            try:
+                async with asyncio.timeout(limit):
+                    await self.connect()
+                    LOGGER.debug("Sending AT command: %s", command)
+                    await self._write(f"{command}\r\n")
+                    lines = await self._read_response(command)
+            except (OSError, EOFError, TimeoutError, asyncio.CancelledError):
                 self._drop()
                 raise
+            if self.debug:
+                LOGGER.debug("Response: %s", lines)
+            return lines
+
+    async def _query_text(self, command: str, prefix: str) -> str | None:
+        """Einzeilige Textantwort, nur wenn der Befehl mit OK endete."""
+        lines = await self.send_command(command)
+        if not lines or lines[-1] != "OK":
+            return None
+        for line in lines[:-1]:
+            if line.startswith(prefix):
+                return line.removeprefix(prefix).strip()
+            if not line.startswith("+"):  # "+..." sind unverlangte Meldungen
+                return line
+        return None
 
     async def get_signal_quality(self) -> int | None:
         """Get RSSI signal quality (0-31 or 99)."""
@@ -137,27 +148,16 @@ class SIM7600Modem:
 
     async def get_firmware(self) -> str | None:
         """Get the firmware version."""
-        lines = await self.send_command("AT+CGMR")
-        for line in lines:
-            if line and line not in ("OK", "ERROR"):
-                return line.replace("+CGMR:", "").replace("Revision:", "").strip()
-        return None
+        value = await self._query_text("AT+CGMR", "+CGMR:")
+        return value.removeprefix("Revision:").strip() if value else None
 
     async def get_manufacturer(self) -> str | None:
         """Get the modem manufacturer."""
-        lines = await self.send_command("AT+CGMI")
-        for line in lines:
-            if line and line not in ("OK", "ERROR"):
-                return line
-        return None
+        return await self._query_text("AT+CGMI", "+CGMI:")
 
     async def get_model(self) -> str | None:
         """Get the modem model."""
-        lines = await self.send_command("AT+CGMM")
-        for line in lines:
-            if line and line not in ("OK", "ERROR"):
-                return line
-        return None
+        return await self._query_text("AT+CGMM", "+CGMM:")
 
     async def get_sim_status(self) -> str | None:
         """Get SIM card status via AT+CPIN?."""
@@ -184,81 +184,63 @@ class SIM7600Modem:
         return None
 
     async def send_sms(self, number: str, message: str) -> bool:
-        """Send an SMS message."""
+        """Send an SMS message (PDU mode).
+
+        ValueError bei ungueltiger Nummer oder zu langem Text.
+        """
+        number = re.sub(r"[ /()-]", "", number)
+        if not re.fullmatch(r"\+?[0-9]{3,20}", number):
+            raise ValueError("invalid phone number")
+        pdu, length = encode_submit(number, message)
+
+        if "OK" not in await self.send_command("AT+CMGF=0"):
+            return False
+
         async with self._lock:
-            await self.connect()
-            if self._writer is None or self._reader is None:
-                return False
-
             try:
-                # Set text mode
-                self._writer.write(b"AT+CMGF=1\r\n")
-                await self._writer.drain()
-                await asyncio.wait_for(self._reader.readuntil(b"OK\r\n"), 5)
-
-                # Start SMS
-                LOGGER.debug("Sending SMS to %s", number)
-                self._writer.write(f'AT+CMGS="{number}"\r\n'.encode())
-                await self._writer.drain()
-
-                # Wait for >
+                await self.connect()
+                assert self._reader is not None
+                LOGGER.debug("Sending SMS")
+                await self._write(f"AT+CMGS={length}\r")
                 try:
-                    response = await asyncio.wait_for(
-                        self._reader.readuntil(b"> "), timeout=5
-                    )
-                    if b"> " not in response:
-                        return False
-                except asyncio.TimeoutError:
+                    async with asyncio.timeout(10):
+                        await self._reader.readuntil(b"> ")
+                except TimeoutError:
                     LOGGER.warning("Timeout waiting for SMS prompt")
+                    await self._write("\x1b")  # Eingabemodus abbrechen
+                    self._drop()
                     return False
-
-                # Send message body and Ctrl+Z
-                self._writer.write(f"{message}\x1a".encode())
-                await self._writer.drain()
-
-                # Wait for OK
-                try:
-                    while True:
-                        line_bytes = await self._readline(10)
-                        line = line_bytes.decode().strip()
-                        if line == "OK":
-                            return True
-                        if line == "ERROR":
-                            return False
-                except asyncio.TimeoutError:
-                    LOGGER.warning("Timeout waiting for SMS confirmation")
-                    return False
-            except (OSError, EOFError):
+                async with asyncio.timeout(60):
+                    await self._write(f"{pdu}\x1a")
+                    lines = await self._read_response(pdu)
+            except (OSError, EOFError, asyncio.CancelledError):
                 self._drop()
                 raise
+            return lines[-1] == "OK"
 
     async def get_unread_sms(self) -> list[SmsData]:
         """Check for unread SMS messages and return them with their storage index."""
-        await self.send_command("AT+CMGF=1")
-        lines = await self.send_command('AT+CMGL="REC UNREAD"')
+        if "OK" not in await self.send_command("AT+CMGF=0"):
+            return []
+        lines = await self.send_command("AT+CMGL=0", limit=30)
 
         messages: list[SmsData] = []
-        pattern = r'\+CMGL:\s*(\d+),"[^"]+","([^"]+)",[^,]*,"([^"]+)"'
-        i = 0
-        while i < len(lines):
-            line = lines[i]
-            if line.startswith("+CMGL:"):
-                match = re.search(pattern, line)
-                if match and i + 1 < len(lines):
-                    index = int(match.group(1))
-                    sender = match.group(2)
-                    timestamp = match.group(3)
-                    body = lines[i + 1]
-                    messages.append(
-                        SmsData(
-                            index=index,
-                            sender=sender,
-                            timestamp=timestamp,
-                            message=body,
-                        )
-                    )
-                    i += 1
-            i += 1
+        for header, pdu in zip(lines, lines[1:], strict=False):
+            if not (match := re.match(r"\+CMGL:\s*(\d+),", header)):
+                continue
+            try:
+                sender, timestamp, text = decode_deliver(pdu)
+            except (ValueError, IndexError):
+                LOGGER.warning("Could not decode SMS at index %s", match.group(1))
+                continue
+            messages.append(
+                SmsData(
+                    index=int(match.group(1)),
+                    sender=sender,
+                    timestamp=timestamp,
+                    message=text,
+                )
+            )
         return messages
 
     async def delete_sms(self, index: int) -> bool:
@@ -267,17 +249,12 @@ class SIM7600Modem:
         return "OK" in lines
 
     async def set_gps(self, enable: bool) -> bool:
-        """Enable or disable GPS.
-
-        ERROR-Antwort bedeutet oft, dass GPS bereits aktiv ist → True.
-        Kein OK und kein ERROR (Timeout) → einmaliger Retry nach 500 ms.
-        """
-        cmd = f"AT+CGPS={1 if enable else 0}"
-        lines = await self.send_command(cmd)
-        if "OK" not in lines and "ERROR" not in lines:
-            await asyncio.sleep(0.5)
-            lines = await self.send_command(cmd)
-        return "OK" in lines or "ERROR" in lines
+        """Enable or disable GPS, gemessen am tatsaechlichen Zustand."""
+        target = 1 if enable else 0
+        state = await self.send_command("AT+CGPS?")
+        if any(line.startswith(f"+CGPS: {target}") for line in state):
+            return True
+        return "OK" in await self.send_command(f"AT+CGPS={target}")
 
     async def get_gps_info(self) -> GpsData | None:
         """Get GPS location information.

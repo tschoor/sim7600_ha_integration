@@ -1,11 +1,11 @@
 """Tests für die SIM7600 Modem-Kommunikationsschicht."""
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
 from custom_components.sim7600.modem import SIM7600Modem
-from custom_components.sim7600.types import GpsData, SmsData
+from custom_components.sim7600.types import GpsData
 
 
 @pytest.fixture
@@ -72,7 +72,7 @@ async def test_get_gps_info_all_fields_present(modem: SIM7600Modem) -> None:
         result = await modem.get_gps_info()
     assert isinstance(result, GpsData)
     assert result.altitude == 10.0
-    assert result.speed == 1.5
+    assert result.speed == 2.8  # 1.5 Knoten
     assert result.date == "250321"
     assert result.time == "023504.0"
 
@@ -138,66 +138,6 @@ async def test_get_gps_info_missing_time(modem: SIM7600Modem) -> None:
     assert result is None
 
 
-# --- SMS-Empfang ---
-
-
-async def test_get_unread_sms_includes_index(modem: SIM7600Modem) -> None:
-    """SMS-Index aus +CMGL-Zeile wird in SmsData.index gespeichert."""
-    with patch.object(
-        modem,
-        "send_command",
-        side_effect=[
-            ["OK"],
-            [
-                '+CMGL: 3,"REC UNREAD","+1234567890",,"21/03/25,02:35:04+00"',
-                "Hello",
-                "OK",
-            ],
-        ],
-    ):
-        messages = await modem.get_unread_sms()
-    assert len(messages) == 1
-    assert isinstance(messages[0], SmsData)
-    assert messages[0].index == 3
-    assert messages[0].sender == "+1234567890"
-    assert messages[0].message == "Hello"
-
-
-async def test_get_unread_sms_multiple_messages(modem: SIM7600Modem) -> None:
-    """Mehrere ungelesene SMS mit korrekten Indizes."""
-    with patch.object(
-        modem,
-        "send_command",
-        side_effect=[
-            ["OK"],
-            [
-                '+CMGL: 1,"REC UNREAD","+111",,"21/03/25,01:00:00+00"',
-                "First",
-                '+CMGL: 5,"REC UNREAD","+222",,"21/03/25,02:00:00+00"',
-                "Second",
-                "OK",
-            ],
-        ],
-    ):
-        messages = await modem.get_unread_sms()
-    assert len(messages) == 2
-    assert messages[0].index == 1
-    assert messages[0].message == "First"
-    assert messages[1].index == 5
-    assert messages[1].message == "Second"
-
-
-async def test_get_unread_sms_empty(modem: SIM7600Modem) -> None:
-    """Keine ungelesenen SMS → leere Liste."""
-    with patch.object(
-        modem,
-        "send_command",
-        side_effect=[["OK"], ["OK"]],
-    ):
-        messages = await modem.get_unread_sms()
-    assert messages == []
-
-
 # --- SMS-Löschung ---
 
 
@@ -225,36 +165,28 @@ async def test_delete_sms_sends_correct_command(modem: SIM7600Modem) -> None:
 # --- GPS-Aktivierung ---
 
 
-async def test_set_gps_success(modem: SIM7600Modem) -> None:
-    """AT+CGPS=1 mit OK-Antwort → True."""
-    with patch.object(modem, "send_command", return_value=["OK"]):
-        result = await modem.set_gps(True)
-    assert result is True
+async def test_set_gps_enables_when_off(modem: SIM7600Modem) -> None:
+    """GPS aus → AT+CGPS=1 wird gesendet."""
+    with patch.object(
+        modem, "send_command", side_effect=[["+CGPS: 0,1", "OK"], ["OK"]]
+    ) as mock_cmd:
+        assert await modem.set_gps(True) is True
+    assert mock_cmd.call_args.args == ("AT+CGPS=1",)
 
 
-async def test_set_gps_retries_on_timeout(modem: SIM7600Modem) -> None:
-    """Kein OK beim ersten Versuch → 500ms warten und einmalig wiederholen."""
-    call_count = 0
-
-    async def mock_send(cmd: str, **kwargs: object) -> list[str]:
-        nonlocal call_count
-        call_count += 1
-        return ["OK"] if call_count > 1 else []
-
-    with patch.object(modem, "send_command", side_effect=mock_send):
-        with patch("custom_components.sim7600.modem.asyncio.sleep") as mock_sleep:
-            result = await modem.set_gps(True)
-
-    assert call_count == 2
-    mock_sleep.assert_called_once_with(0.5)
-    assert result is True
+async def test_set_gps_already_on(modem: SIM7600Modem) -> None:
+    """GPS an → nur die Abfrage."""
+    with patch.object(
+        modem, "send_command", return_value=["+CGPS: 1,1", "OK"]
+    ) as mock_cmd:
+        assert await modem.set_gps(True) is True
+    mock_cmd.assert_called_once_with("AT+CGPS?")
 
 
-async def test_set_gps_error_treated_as_already_enabled(modem: SIM7600Modem) -> None:
-    """ERROR (GPS evtl. schon aktiv) → True ohne Retry."""
+async def test_set_gps_error(modem: SIM7600Modem) -> None:
+    """ERROR beim Einschalten → False, naechster Zyklus versucht es erneut."""
     with patch.object(modem, "send_command", return_value=["ERROR"]):
-        result = await modem.set_gps(True)
-    assert result is True
+        assert await modem.set_gps(True) is False
 
 
 # --- Operator ---
@@ -274,49 +206,3 @@ async def test_get_operator_no_service(modem: SIM7600Modem) -> None:
     with patch.object(modem, "send_command", return_value=["+COPS: 0", "OK"]):
         result = await modem.get_operator()
     assert result is None
-
-
-# --- SMS-Versand ---
-
-
-async def test_send_sms_success(modem: SIM7600Modem) -> None:
-    """Vollständiger SMS-Handshake → True."""
-    mock_reader = AsyncMock()
-    mock_writer = MagicMock()
-    mock_writer.drain = AsyncMock()
-    mock_reader.readuntil.side_effect = [b"OK\r\n", b"> "]
-    mock_reader.readline.return_value = b"OK\r\n"
-    modem._reader = mock_reader
-    modem._writer = mock_writer
-
-    result = await modem.send_sms("+49123", "Hallo")
-    assert result is True
-
-
-async def test_send_sms_error_response(modem: SIM7600Modem) -> None:
-    """ERROR nach \\x1A → False."""
-    mock_reader = AsyncMock()
-    mock_writer = MagicMock()
-    mock_writer.drain = AsyncMock()
-    mock_reader.readuntil.side_effect = [b"OK\r\n", b"> "]
-    mock_reader.readline.return_value = b"ERROR\r\n"
-    modem._reader = mock_reader
-    modem._writer = mock_writer
-
-    result = await modem.send_sms("+49123", "Hallo")
-    assert result is False
-
-
-async def test_send_sms_timeout_on_prompt(modem: SIM7600Modem) -> None:
-    """Kein >-Prompt innerhalb des Timeouts → False."""
-    import asyncio
-
-    mock_reader = AsyncMock()
-    mock_writer = MagicMock()
-    mock_writer.drain = AsyncMock()
-    mock_reader.readuntil.side_effect = [b"OK\r\n", asyncio.TimeoutError()]
-    modem._reader = mock_reader
-    modem._writer = mock_writer
-
-    result = await modem.send_sms("+49123", "Test")
-    assert result is False

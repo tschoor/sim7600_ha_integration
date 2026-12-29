@@ -10,7 +10,8 @@
           "baud_rate": "Baud Rate",
           "polling_interval": "Polling Interval (seconds)",
           "gnss_interval": "GNSS Interval (seconds)",
-          "debug_mode": "Debug Mode"
+          "debug_mode": "Debug Mode",
+          "delete_sms": "Delete SMS from SIM after reading"
         }
       },
       "discovery_confirm": {
@@ -19,7 +20,8 @@
         "data": {
           "polling_interval": "Polling Interval (seconds)",
           "gnss_interval": "GNSS Interval (seconds)",
-          "debug_mode": "Debug Mode"
+          "debug_mode": "Debug Mode",
+          "delete_sms": "Delete SMS from SIM after reading"
         }
       }
     },
@@ -39,7 +41,8 @@
         "data": {
           "polling_interval": "Polling Interval (seconds)",
           "gnss_interval": "GNSS Interval (seconds)",
-          "debug_mode": "Debug Mode"
+          "debug_mode": "Debug Mode",
+          "delete_sms": "Delete SMS from SIM after reading"
         }
       }
     }
@@ -62,10 +65,18 @@
   },
   "entity": {
     "sensor": {
-      "imei": { "name": "IMEI" },
-      "firmware_version": { "name": "Firmware Version" },
-      "sim_status": { "name": "SIM Status" },
-      "last_sms": { "name": "Last SMS" }
+      "imei": {
+        "name": "IMEI"
+      },
+      "firmware_version": {
+        "name": "Firmware Version"
+      },
+      "sim_status": {
+        "name": "SIM Status"
+      },
+      "last_sms": {
+        "name": "Last SMS"
+      }
     }
   }
 }

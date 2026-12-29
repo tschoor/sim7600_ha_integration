@@ -31,7 +31,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up SIM7600 sensors based on a config entry."""
-    coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
+    coordinator = entry.runtime_data
 
     async_add_entities(
         [
@@ -168,7 +168,7 @@ class SIM7600LastSMSSensor(SIM7600SensorBase):
         """Return the state of the sensor."""
         last_sms: SmsData | None = self.coordinator.data.get("last_sms")
         if last_sms is not None:
-            return last_sms.message
+            return last_sms.message[:255]  # HA-Grenze fuer Zustaende
         return None
 
     @property
@@ -177,6 +177,7 @@ class SIM7600LastSMSSensor(SIM7600SensorBase):
         last_sms: SmsData | None = self.coordinator.data.get("last_sms")
         if last_sms is not None:
             return {
+                "message": last_sms.message,
                 "sender": last_sms.sender,
                 "timestamp": last_sms.timestamp,
             }

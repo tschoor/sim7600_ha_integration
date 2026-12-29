@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
+    CONF_DELETE_SMS,
     CONF_GNSS_INTERVAL,
     CONF_POLLING_INTERVAL,
     DEFAULT_GNSS_INTERVAL,
@@ -30,8 +31,8 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     - GPS wird separat mit gnss_interval abgefragt.
     - State-Persistenz: Letzte bekannte Werte bleiben bei None-Antworten erhalten.
     - UpdateFailed wird nur bei Verbindungsausfall (Exception) geworfen.
-    - GPS-Aktivierung wird bei Fehler in jedem Zyklus erneut versucht.
-    - SMS werden nicht gelöscht.
+    - Der GPS-Zustand wird in jedem Zyklus geprueft.
+    - SMS werden nur geloescht, wenn die Option delete_sms aktiv ist.
     """
 
     def __init__(
@@ -46,10 +47,14 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             CONF_GNSS_INTERVAL
         ) or entry.data.get(CONF_GNSS_INTERVAL, DEFAULT_GNSS_INTERVAL)
         self.modem = modem
+        self.delete_sms: bool = entry.options.get(
+            CONF_DELETE_SMS, entry.data.get(CONF_DELETE_SMS, False)
+        )
         super().__init__(
             hass,
             LOGGER,
             name=DOMAIN,
+            config_entry=entry,
             update_interval=timedelta(seconds=self.polling_interval),
         )
 
@@ -96,10 +101,8 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if self.model is None:
                 self.model = await self.modem.get_model()
 
-            # GPS aktivieren; bei False erneut im nächsten Zyklus versuchen
-            if not self.gps_enabled:
-                self.gps_enabled = await self.modem.set_gps(True)
-                LOGGER.debug("GPS enabled: %s", self.gps_enabled)
+            # GPS-Zustand pruefen; nach einem Modem-Reset wieder einschalten
+            self.gps_enabled = await self.modem.set_gps(True)
 
             # Dynamische Netzwerkdaten — State-Persistenz: neuer Wert überschreibt Cache
             new_rssi = await self.modem.get_signal_quality()
@@ -129,10 +132,19 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if new_sim_status is not None:
                 self._cached_sim_status = new_sim_status
 
-            # SMS abrufen; sie bleiben als gelesen auf der SIM
-            messages = await self.modem.get_unread_sms()
-            if messages:
-                self._cached_last_sms = messages[-1]
+            # SMS abrufen: jede Nachricht als Event melden
+            for sms in await self.modem.get_unread_sms():
+                self._cached_last_sms = sms
+                self.hass.bus.async_fire(
+                    f"{DOMAIN}_sms_received",
+                    {
+                        "sender": sms.sender,
+                        "message": sms.message,
+                        "timestamp": sms.timestamp,
+                    },
+                )
+                if self.delete_sms:
+                    await self.modem.delete_sms(sms.index)
 
             # GNSS — zeitgesteuert mit gnss_interval
             now = time.time()
@@ -173,7 +185,6 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             }
         except Exception as err:
             self._consecutive_failures += 1
-            self.gps_enabled = False  # nach Modem-Reset GPS neu einschalten
             if self._consecutive_failures > 3:
                 LOGGER.warning(
                     "SIM7600 unreachable for %d consecutive update cycles",

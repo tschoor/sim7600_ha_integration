@@ -153,6 +153,18 @@ async def test_no_update_failed_on_partial_error(
 # --- Neue Tests: SMS-Löschung ---
 
 
+async def test_sms_kept_by_default(
+    hass: object, mock_modem: AsyncMock, mock_entry: MagicMock
+) -> None:
+    """Ohne Option bleiben SMS auf der SIM."""
+    mock_modem.get_unread_sms.return_value = [
+        SmsData(index=3, sender="+49123", timestamp="t", message="Test")
+    ]
+    coordinator = SIM7600DataUpdateCoordinator(hass, mock_modem, mock_entry)  # type: ignore[arg-type]
+    await coordinator._async_update_data()
+    mock_modem.delete_sms.assert_not_called()
+
+
 async def test_sms_deleted_after_reading(
     hass: object, mock_modem: AsyncMock, mock_entry: MagicMock
 ) -> None:
@@ -161,6 +173,7 @@ async def test_sms_deleted_after_reading(
         index=3, sender="+49123", timestamp="21/03/25,10:00:00+00", message="Test"
     )
     mock_modem.get_unread_sms.return_value = [sms]
+    mock_entry.options = {"delete_sms": True}
     coordinator = SIM7600DataUpdateCoordinator(hass, mock_modem, mock_entry)  # type: ignore[arg-type]
     await coordinator._async_update_data()
     mock_modem.delete_sms.assert_called_once_with(3)

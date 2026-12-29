@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant import config_entries, data_entry_flow
-from homeassistant.components import usb
+from homeassistant.helpers.service_info.usb import UsbServiceInfo
 
 from custom_components.sim7600.const import (
     CONF_BAUD_RATE,
@@ -33,6 +33,7 @@ def mock_serial_list():
 def mock_serial():
     """Mock für serial.Serial."""
     with patch("serial.Serial") as mock:
+        mock.return_value.read_until.return_value = b"OK\r\n"
         yield mock
 
 
@@ -94,7 +95,7 @@ async def test_user_flow_cannot_connect(hass, mock_serial) -> None:
 
 async def test_usb_discovery(hass) -> None:
     """USB-Discovery-Flow zeigt Bestätigungsformular."""
-    discovery_info = usb.UsbServiceInfo(
+    discovery_info = UsbServiceInfo(
         device="/dev/ttyUSB2",
         vid="1E0E",
         pid="9001",
@@ -113,7 +114,7 @@ async def test_usb_discovery(hass) -> None:
 
 async def test_usb_discovery_creates_entry_with_defaults(hass) -> None:
     """USB-Discovery erstellt Config-Entry mit Standard-Intervallen."""
-    discovery_info = usb.UsbServiceInfo(
+    discovery_info = UsbServiceInfo(
         device="/dev/ttyUSB2",
         vid="1E0E",
         pid="9001",

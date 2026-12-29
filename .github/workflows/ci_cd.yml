@@ -6,6 +6,8 @@ on:
       - main
       - develop
       - 'feature/*'
+    tags:
+      - 'v*'
   pull_request:
     branches:
       - main
@@ -19,10 +21,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
+      - name: Set up Python 3.14
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.14"
           cache: "pip"
 
       - name: Install dependencies
@@ -70,6 +72,7 @@ jobs:
         id: versioning
         run: |
           BASE_VERSION=$(jq -r '.version' custom_components/sim7600/manifest.json)
+          BASE_VERSION=${BASE_VERSION%%-dev*}
           SHORT_SHA=$(git rev-parse --short HEAD)
           SNAPSHOT_VERSION="${BASE_VERSION}-dev.${SHORT_SHA}"
           echo "snapshot_version=${SNAPSHOT_VERSION}" >> $GITHUB_OUTPUT
@@ -98,4 +101,23 @@ jobs:
           tag_name: ${{ steps.versioning.outputs.snapshot_version }}
           name: Snapshot ${{ steps.versioning.outputs.snapshot_version }}
           prerelease: true
+          generate_release_notes: true
+
+  release:
+    name: Create Release
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check tag matches manifest version
+        run: test "v$(jq -r '.version' custom_components/sim7600/manifest.json)" = "$GITHUB_REF_NAME"
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
           generate_release_notes: true

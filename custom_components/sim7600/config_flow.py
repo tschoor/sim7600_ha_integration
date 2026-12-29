@@ -16,10 +16,12 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.service_info.usb import UsbServiceInfo
 
 from .const import (
     CONF_BAUD_RATE,
     CONF_DEBUG_MODE,
+    CONF_DELETE_SMS,
     CONF_GNSS_INTERVAL,
     CONF_POLLING_INTERVAL,
     CONF_SERIAL_PORT,
@@ -35,6 +37,7 @@ def _options_schema(
     polling_interval: int = DEFAULT_POLLING_INTERVAL,
     gnss_interval: int = DEFAULT_GNSS_INTERVAL,
     debug_mode: bool = False,
+    delete_sms: bool = False,
 ) -> vol.Schema:
     """Schema für wiederverwendbare Options-Felder."""
     return vol.Schema(
@@ -46,6 +49,7 @@ def _options_schema(
                 vol.Coerce(int), vol.Range(min=15)
             ),
             vol.Optional(CONF_DEBUG_MODE, default=debug_mode): bool,
+            vol.Optional(CONF_DELETE_SMS, default=delete_sms): bool,
         }
     )
 
@@ -57,7 +61,7 @@ class Sim7600ConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
 
     def __init__(self) -> None:
         """Initialize the flow."""
-        self._discovery_info: usb.UsbServiceInfo | None = None
+        self._discovery_info: UsbServiceInfo | None = None
 
     @staticmethod
     @callback
@@ -72,6 +76,9 @@ class Sim7600ConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
         errors: dict[str, str] = {}
 
         if user_input is not None:
+            self._async_abort_entries_match(
+                {CONF_SERIAL_PORT: user_input[CONF_SERIAL_PORT]}
+            )
             try:
                 await self._validate_input(user_input)
             except CannotConnect:
@@ -85,9 +92,15 @@ class Sim7600ConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
                 )
 
         ports = await self.hass.async_add_executor_job(serial.tools.list_ports.comports)
-        list_of_ports = {
-            port.device: f"{port.device} ({port.description})" for port in ports
-        }
+
+        def _stable_paths() -> dict[str, str]:
+            # by-id-Pfade ueberstehen eine neue Nummerierung nach Modem-Reset
+            return {
+                usb.get_serial_by_id(port.device): f"{port.device} ({port.description})"
+                for port in ports
+            }
+
+        list_of_ports = await self.hass.async_add_executor_job(_stable_paths)
 
         return self.async_show_form(
             step_id="user",
@@ -102,9 +115,7 @@ class Sim7600ConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
             errors=errors,
         )
 
-    async def async_step_usb(
-        self, discovery_info: usb.UsbServiceInfo
-    ) -> ConfigFlowResult:
+    async def async_step_usb(self, discovery_info: UsbServiceInfo) -> ConfigFlowResult:
         """Handle USB discovery."""
         LOGGER.debug("USB discovery: %s", discovery_info)
 
@@ -145,10 +156,16 @@ class Sim7600ConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
 
         def _check_port() -> None:
             try:
-                ser = serial.Serial(port, baud, timeout=1)
-                ser.close()
+                ser = serial.Serial(port, baud, timeout=2)
+                try:
+                    ser.write(b"AT\r\n")
+                    answer = ser.read_until(b"OK\r\n")
+                finally:
+                    ser.close()
             except Exception as err:
                 raise CannotConnect from err
+            if b"OK" not in answer:
+                raise CannotConnect
 
         await self.hass.async_add_executor_job(_check_port)
 
@@ -181,12 +198,18 @@ class Sim7600OptionsFlow(OptionsFlow):
             self.config_entry.data.get(CONF_DEBUG_MODE, False),
         )
 
+        current_delete = self.config_entry.options.get(
+            CONF_DELETE_SMS,
+            self.config_entry.data.get(CONF_DELETE_SMS, False),
+        )
+
         return self.async_show_form(
             step_id="init",
             data_schema=_options_schema(
                 polling_interval=current_polling,
                 gnss_interval=current_gnss,
                 debug_mode=current_debug,
+                delete_sms=current_delete,
             ),
         )
 
