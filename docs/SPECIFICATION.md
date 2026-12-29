@@ -206,6 +206,12 @@ GNSS wird im gleichen `_async_update_data()`-Aufruf abgerufen, aber nur wenn `no
 - `last_sms` wird nur überschrieben, wenn eine neue Nachricht eintrifft.
 - Versand im PDU-Modus; die Rufnummer wird geprüft, der Text kodiert übertragen.
 
+### 6.4a Standortabgleich
+
+- Option `sync_location` (Standard an), Takt `location_interval` (Standard 30 s, Minimum 15 s).
+- Je Takt nur `AT+CGPSINFO`; ohne Fix keine Änderung. Er ersetzt dann `gnss_interval`.
+- `zone.home` und Höhe werden nur bei mehr als 50 m Abstand gesetzt.
+
 ### 6.5 Retry-Verhalten
 
 - Timeout oder Portfehler: Port schließen, `UpdateFailed`, Neuverbindung im nächsten Zyklus.

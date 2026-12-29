@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+- The Home Assistant location follows the GPS position (options `sync_location`,
+  default on, and `location_interval`, default 30 s). Updated only after moving more than 50 m.
+
 ## 0.2.0
 
 ### Fixed

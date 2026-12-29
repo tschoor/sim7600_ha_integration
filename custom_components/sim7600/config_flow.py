@@ -23,11 +23,15 @@ from .const import (
     CONF_DEBUG_MODE,
     CONF_DELETE_SMS,
     CONF_GNSS_INTERVAL,
+    CONF_LOCATION_INTERVAL,
     CONF_POLLING_INTERVAL,
     CONF_SERIAL_PORT,
+    CONF_SYNC_LOCATION,
     DEFAULT_BAUD,
     DEFAULT_GNSS_INTERVAL,
+    DEFAULT_LOCATION_INTERVAL,
     DEFAULT_POLLING_INTERVAL,
+    DEFAULT_SYNC_LOCATION,
     DOMAIN,
     LOGGER,
 )
@@ -38,6 +42,8 @@ def _options_schema(
     gnss_interval: int = DEFAULT_GNSS_INTERVAL,
     debug_mode: bool = False,
     delete_sms: bool = False,
+    sync_location: bool = DEFAULT_SYNC_LOCATION,
+    location_interval: int = DEFAULT_LOCATION_INTERVAL,
 ) -> vol.Schema:
     """Schema für wiederverwendbare Options-Felder."""
     return vol.Schema(
@@ -50,6 +56,10 @@ def _options_schema(
             ),
             vol.Optional(CONF_DEBUG_MODE, default=debug_mode): bool,
             vol.Optional(CONF_DELETE_SMS, default=delete_sms): bool,
+            vol.Optional(CONF_SYNC_LOCATION, default=sync_location): bool,
+            vol.Optional(CONF_LOCATION_INTERVAL, default=location_interval): vol.All(
+                vol.Coerce(int), vol.Range(min=15)
+            ),
         }
     )
 
@@ -203,6 +213,17 @@ class Sim7600OptionsFlow(OptionsFlow):
             self.config_entry.data.get(CONF_DELETE_SMS, False),
         )
 
+        current_sync = self.config_entry.options.get(
+            CONF_SYNC_LOCATION,
+            self.config_entry.data.get(CONF_SYNC_LOCATION, DEFAULT_SYNC_LOCATION),
+        )
+        current_location_interval = self.config_entry.options.get(
+            CONF_LOCATION_INTERVAL,
+            self.config_entry.data.get(
+                CONF_LOCATION_INTERVAL, DEFAULT_LOCATION_INTERVAL
+            ),
+        )
+
         return self.async_show_form(
             step_id="init",
             data_schema=_options_schema(
@@ -210,6 +231,8 @@ class Sim7600OptionsFlow(OptionsFlow):
                 gnss_interval=current_gnss,
                 debug_mode=current_debug,
                 delete_sms=current_delete,
+                sync_location=current_sync,
+                location_interval=current_location_interval,
             ),
         )
 
