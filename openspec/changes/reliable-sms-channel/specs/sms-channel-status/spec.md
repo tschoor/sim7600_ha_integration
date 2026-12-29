@@ -30,3 +30,10 @@ Das System SHALL belegte und gesamte Plätze des SMS-Speichers anzeigen.
 #### Scenario: Speicher voll mit ungemeldeten SMS
 - **WHEN** kein Platz frei ist und keine gemeldete SMS gelöscht werden kann
 - **THEN** zeigt die Anzeige die volle Belegung und eine Warnung steht im Log
+
+### Requirement: Keine personenbezogenen Daten im Log
+Das System MUST NOT Rufnummern, SMS-Texte oder Koordinaten in Logs schreiben, auf keiner Stufe und auch nicht im Debug-Modus.
+
+#### Scenario: Debug-Modus
+- **WHEN** der Debug-Modus an ist und SMS oder GPS-Daten verarbeitet werden
+- **THEN** enthält das Log weder Nummern noch Texte noch Koordinaten

@@ -37,6 +37,8 @@ Version 1.0 soll ein SMS-Alarm- und Nachrichtenkanal sein, der auch ohne Datenve
 
 - Anzeigen für "SMS bereit", letzten Sendefehler und Speicherbelegung.
 - Die Geräteerkennung deckt PID `9011` ab, ohne den Port des Wächters (`ttyUSB2`) zur Auswahl zu empfehlen.
+- Logs enthalten keine Rufnummern, SMS-Texte oder Koordinaten.
+- Ein dauerhafter Leser verarbeitet Modemmeldungen.
 - Die Doku erhält eine Beispiel-Automation für einen Totmannschalter.
 - Tests mit simuliertem Modem (inkl. Reset und Timeout) sowie ein Test für Upgrade und Rückweg.
 
@@ -63,33 +65,9 @@ Keine. Unter `openspec/specs/` gibt es noch keine Specs.
 
 ## Impact
 
-- **Code:** `custom_components/sim7600/` (`modem.py`, `pdu.py`, `coordinator.py`, `__init__.py`, `config_flow.py`, `sensor.py`, `device_tracker.py` (entfällt), `manifest.json`, `services.yaml`, `strings.json`, `translations/`), neue `notify`-Plattform.
+- **Code:** `custom_components/sim7600/` (`modem.py`, `pdu.py`, `coordinator.py`, `__init__.py`, `config_flow.py`, `sensor.py`, `device_tracker.py` (entfällt), `manifest.json`, `services.yaml`, `strings.json`, `translations/`), neue Plattformen `notify` und `binary_sensor`, neuer Dienst `sim7600.get_messages`.
 - **Tests:** `tests/`.
 - **Daten:** SMS-Texte und Rufnummern liegen dauerhaft in Home Assistant und damit auch in dessen Backups.
 - **Doku:** `README.md`, `CHANGELOG.md`, `docs/SPECIFICATION.md` (veraltet), `docs/arc42/`.
 - **System:** Raspberry Pi mit HA Container; das Modem ist zugleich LTE-Uplink. Netzmodus, APN, USB-Modus und Reset werden nicht angefasst.
 - **Voraussetzung:** Die Versuche am Gerät (Stufe 0: SMS senden und empfangen) stehen noch aus.
-
-## Alternatives & Risks
-
-*Temporärer Abschnitt; wandert beim Design nach `design.md`.*
-
-**Alternative, noch nicht geprüft:** HA-Integration `sms` (Gammu) statt eigener Integration. Für eigenen Code spricht: GPS und SMS teilen sich einen Port.
-
-**Risiken**
-
-- SMS senden und empfangen ist mit dieser SIM und Firmware nie getestet. Scheitert das, ist der ganze Change hinfällig.
-- Nach einem Absturz zwischen Melden und Speichern kann eine Automation zweimal laufen.
-- Weil nach Übergabe des Textes nie wiederholt wird, bleiben manche echte Netzfehler ohne zweiten Versuch.
-- `AT+CRESET` durch den Wächter kann ein laufendes Senden abbrechen.
-- Eine vollständige Liste passt nicht in Entity-Attribute: Sie wächst unbegrenzt, und der Recorder speichert Attribute nur bis 16 KB. Form der Anzeige und Aufbewahrung werden im Design entschieden.
-
-**Offen**
-
-- Sollen personenbezogene Daten aus den Logs entfernt werden? Reviewer-Vorschlag, nicht entschieden.
-
-**Standort, entschieden:** `device_tracker` durch Positionssensor ersetzen.
-
-- Nicht gewählt: Tracker als Option (behält zwei Wege zum selben Standort und den irreführenden Zustand, sobald Synchronisierung und Tracker an sind).
-- Nicht gewählt: Tracker an `sync_location` koppeln (Verhalten hängt unsichtbar an einer anderen Option).
-- In Kauf genommen: Bei ausgeschalteter Synchronisierung und fester Heimzone ging mit dem Tracker ein sinnvoller Zustand verloren.
