@@ -19,6 +19,8 @@ This custom integration allows you to connect a SIM7600 4G & GPS module to Home 
     *   Event `sim7600_sms_received` for every incoming SMS
     *   SMS stay on the SIM unless the option *Delete SMS* is enabled (a full SIM rejects new messages)
 *   **GPS Tracking**:
+    *   Optionally keeps the Home Assistant location (`zone.home`, elevation) in sync with GPS
+        (default: on, every 30 s, only after moving more than 50 m)
     *   Integrated as a `device_tracker` entity (latitude, longitude, altitude)
 *   **Setup**: 
     *   Easy UI configuration

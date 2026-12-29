@@ -11,7 +11,9 @@
           "polling_interval": "Polling Interval (seconds)",
           "gnss_interval": "GNSS Interval (seconds)",
           "debug_mode": "Debug Mode",
-          "delete_sms": "Delete SMS from SIM after reading"
+          "delete_sms": "Delete SMS from SIM after reading",
+          "sync_location": "Set Home Assistant location from GPS",
+          "location_interval": "Location interval (seconds)"
         }
       },
       "discovery_confirm": {
@@ -21,7 +23,9 @@
           "polling_interval": "Polling Interval (seconds)",
           "gnss_interval": "GNSS Interval (seconds)",
           "debug_mode": "Debug Mode",
-          "delete_sms": "Delete SMS from SIM after reading"
+          "delete_sms": "Delete SMS from SIM after reading",
+          "sync_location": "Set Home Assistant location from GPS",
+          "location_interval": "Location interval (seconds)"
         }
       }
     },
@@ -42,7 +46,9 @@
           "polling_interval": "Polling Interval (seconds)",
           "gnss_interval": "GNSS Interval (seconds)",
           "debug_mode": "Debug Mode",
-          "delete_sms": "Delete SMS from SIM after reading"
+          "delete_sms": "Delete SMS from SIM after reading",
+          "sync_location": "Set Home Assistant location from GPS",
+          "location_interval": "Location interval (seconds)"
         }
       }
     }

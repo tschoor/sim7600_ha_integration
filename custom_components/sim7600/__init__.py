@@ -1,11 +1,14 @@
 """Die SIM7600 Integration."""
 
+from datetime import timedelta
+
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from .const import CONF_BAUD_RATE, CONF_DEBUG_MODE, CONF_SERIAL_PORT, DOMAIN
@@ -67,6 +70,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    if coordinator.sync_location:
+        entry.async_on_unload(
+            async_track_time_interval(
+                hass,
+                coordinator.async_refresh_gps,
+                timedelta(seconds=coordinator.location_interval),
+            )
+        )
+        entry.async_create_background_task(
+            hass, coordinator.async_refresh_gps(), "sim7600_initial_gps"
+        )
 
     # Reload-Listener: Änderungen über den Options-Flow übernehmen
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))

@@ -18,6 +18,7 @@ def mock_entry() -> MagicMock:
     entry.data = {
         CONF_POLLING_INTERVAL: 60,
         CONF_GNSS_INTERVAL: 300,
+        "sync_location": False,
     }
     entry.options = {}
     return entry

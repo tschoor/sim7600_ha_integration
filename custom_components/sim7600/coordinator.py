@@ -3,20 +3,26 @@
 from __future__ import annotations
 
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util.location import distance
 
 from .const import (
     CONF_DELETE_SMS,
     CONF_GNSS_INTERVAL,
+    CONF_LOCATION_INTERVAL,
     CONF_POLLING_INTERVAL,
+    CONF_SYNC_LOCATION,
     DEFAULT_GNSS_INTERVAL,
+    DEFAULT_LOCATION_INTERVAL,
     DEFAULT_POLLING_INTERVAL,
+    DEFAULT_SYNC_LOCATION,
     DOMAIN,
+    LOCATION_MIN_DISTANCE,
     LOGGER,
 )
 from .modem import SIM7600Modem
@@ -35,6 +41,8 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     - SMS werden nur geloescht, wenn die Option delete_sms aktiv ist.
     """
 
+    data: dict[str, Any]
+
     def __init__(
         self, hass: HomeAssistant, modem: SIM7600Modem, entry: ConfigEntry
     ) -> None:
@@ -46,6 +54,14 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.gnss_interval: int = entry.options.get(
             CONF_GNSS_INTERVAL
         ) or entry.data.get(CONF_GNSS_INTERVAL, DEFAULT_GNSS_INTERVAL)
+        self.sync_location: bool = entry.options.get(
+            CONF_SYNC_LOCATION,
+            entry.data.get(CONF_SYNC_LOCATION, DEFAULT_SYNC_LOCATION),
+        )
+        self.location_interval: int = entry.options.get(
+            CONF_LOCATION_INTERVAL
+        ) or entry.data.get(CONF_LOCATION_INTERVAL, DEFAULT_LOCATION_INTERVAL)
+        self._gps_refresh_running = False
         self.modem = modem
         self.delete_sms: bool = entry.options.get(
             CONF_DELETE_SMS, entry.data.get(CONF_DELETE_SMS, False)
@@ -155,7 +171,12 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.last_gnss_update,
                 now,
             )
-            if self.gps_enabled and (now - self.last_gnss_update > self.gnss_interval):
+            # Bei aktivem Standortabgleich liest async_refresh_gps das GPS
+            if (
+                not self.sync_location
+                and self.gps_enabled
+                and now - self.last_gnss_update > self.gnss_interval
+            ):
                 new_gps = await self.modem.get_gps_info()
                 if new_gps is not None:
                     self._cached_gps = new_gps
@@ -191,3 +212,40 @@ class SIM7600DataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._consecutive_failures,
                 )
             raise UpdateFailed(f"Error communicating with SIM7600: {err}") from err
+
+    async def async_refresh_gps(self, _now: datetime | None = None) -> None:
+        """Nur das GPS lesen und den HA-Standort nachfuehren."""
+        if self._gps_refresh_running or self.data is None:
+            return
+        self._gps_refresh_running = True
+        try:
+            gps = await self.modem.get_gps_info()
+            if gps is None:
+                return
+            self._cached_gps = gps
+            self.data = {**self.data, "gps": gps}
+            self.async_update_listeners()
+            await self._async_set_home(gps)
+        except (OSError, EOFError) as err:
+            # Die Verfuegbarkeit meldet der regulaere Abruf
+            LOGGER.debug("GPS refresh failed: %s", err)
+        finally:
+            self._gps_refresh_running = False
+
+    async def _async_set_home(self, gps: GpsData) -> None:
+        """HA-Standort setzen, wenn er sich spuerbar geaendert hat."""
+        if gps.latitude == 0 and gps.longitude == 0:
+            return
+        moved = distance(
+            self.hass.config.latitude,
+            self.hass.config.longitude,
+            gps.latitude,
+            gps.longitude,
+        )
+        if moved is not None and moved <= LOCATION_MIN_DISTANCE:
+            return
+        await self.hass.config.async_update(
+            latitude=gps.latitude,
+            longitude=gps.longitude,
+            elevation=round(gps.altitude),
+        )
